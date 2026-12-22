@@ -57,6 +57,41 @@ export interface DialogueLine {
   zh: string;
   pinyin: string;
   vi: string;
+  scene?: string;
+}
+
+export interface PhoneticExample {
+  zh: string;
+  pinyin: string;
+  vi?: string;
+}
+
+export interface PhoneticPoint {
+  title: string;
+  explanation: string;
+  examples: PhoneticExample[];
+}
+
+export interface HanziRadicalNote {
+  radical: string;
+  name: string;
+  meaning: string;
+  examples: { zh: string; pinyin: string; vi: string }[];
+}
+
+export interface HanziLessonNote {
+  strokes?: { symbol: string; name: string; example: string }[];
+  singleChars?: { char: string; pinyin: string; meaning: string }[];
+  strokeOrderRule?: { title: string; rule: string; examples: string[] };
+  structureRule?: { title: string; desc: string; examples: string[] };
+  radicals?: HanziRadicalNote[];
+}
+
+export interface CultureNote {
+  title: string;
+  titleZh: string;
+  content: string;
+  tips: string[];
 }
 
 export interface LessonQuizItem {
@@ -78,6 +113,9 @@ export interface Lesson {
   grammar: GrammarPoint[];
   dialogue: DialogueLine[];
   quiz: LessonQuizItem[];
+  phonetics?: PhoneticPoint[];
+  hanziNotes?: HanziLessonNote;
+  cultureNote?: CultureNote;
 }
 
 export type SRSRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
@@ -264,7 +302,7 @@ export interface MockExamDraft {
 export interface LessonDraft {
   lessonId: string;
   level: HSKLevel;
-  tab: 'vocab' | 'grammar' | 'dialogue' | 'quiz';
+  tab: 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'quiz';
   quizAnswers: Record<number, number>;
   updatedAt: number;
 }

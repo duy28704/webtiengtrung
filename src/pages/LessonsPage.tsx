@@ -1,24 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  ArrowRight,
   Bookmark,
   Bot,
   CheckCircle2,
   Eye,
   EyeOff,
+  Globe,
   PenTool,
   Play,
   Plus,
   Square,
+  Volume2,
 } from 'lucide-react';
 import type { HSKLevel } from '../types';
-import { getLessonById, getLessonsByLevel } from '../data/lessons';
+import { ALL_LESSONS, getLessonById, getLessonsByLevel } from '../data/lessons';
 import { useAppStore } from '../store/useAppStore';
 import { getCardStatus, makeCardKey } from '../lib/srs';
 import { speakChinese, stopSpeaking } from '../lib/speech';
 import { AudioButton } from '../components/AudioButton';
 
-type LessonTab = 'vocab' | 'grammar' | 'dialogue' | 'quiz';
+type LessonTab = 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'quiz';
 
 export function LessonsPage() {
   const {
@@ -44,12 +47,21 @@ export function LessonsPage() {
 
   const lessons = getLessonsByLevel(selectedLevel);
   const activeLesson = selectedLessonId ? getLessonById(selectedLessonId) : undefined;
+  const hasPhoneticsTab = Boolean(
+    activeLesson &&
+      ((activeLesson.phonetics && activeLesson.phonetics.length > 0) || activeLesson.hanziNotes)
+  );
 
   // Restore saved draft if resuming the same lesson
   useEffect(() => {
     const draft = progress.lessonDraft;
+    const targetLesson = selectedLessonId ? getLessonById(selectedLessonId) : undefined;
+    const targetHasPhonetics = Boolean(
+      targetLesson &&
+        ((targetLesson.phonetics && targetLesson.phonetics.length > 0) || targetLesson.hanziNotes)
+    );
     if (selectedLessonId && draft && draft.lessonId === selectedLessonId) {
-      setActiveTab(draft.tab);
+      setActiveTab(draft.tab === 'phonetics' && !targetHasPhonetics ? 'vocab' : draft.tab);
       setQuizAnswers(draft.quizAnswers ?? {});
     } else {
       setActiveTab('vocab');
@@ -123,7 +135,7 @@ export function LessonsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Lộ trình bài học HSK 3.0</h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            30 bài học chọn lọc trải đều 6 cấp độ (HSK 1–6), gồm từ vựng, ngữ pháp, hội thoại song ngữ và kiểm tra nhanh.
+            {ALL_LESSONS.length} bài học chuẩn HSK 3.0 (trọn bộ 15 bài Giáo trình Chuẩn HSK 1 + 25 bài HSK 2–6), gồm từ vựng, ngữ pháp, hội thoại, phát âm &amp; chữ Hán.
           </p>
         </div>
 
@@ -170,6 +182,11 @@ export function LessonsPage() {
                       {isInProgress && (
                         <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-bold text-amber">
                           Đang học dở
+                        </span>
+                      )}
+                      {lesson.cultureNote && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-indigo-soft px-2 py-0.5 text-[10px] font-bold text-indigo">
+                          <Globe className="h-3 w-3" /> Văn hóa
                         </span>
                       )}
                     </div>
@@ -225,6 +242,36 @@ export function LessonsPage() {
   const quizCorrectCount = activeLesson.quiz.filter(
     (q, idx) => quizAnswers[idx] === q.answerIndex
   ).length;
+  const levelLessons = getLessonsByLevel(activeLesson.level);
+  const currentLessonIdx = levelLessons.findIndex((l) => l.id === activeLesson.id);
+  const prevLesson = currentLessonIdx > 0 ? levelLessons[currentLessonIdx - 1] : null;
+  const nextLesson =
+    currentLessonIdx >= 0 && currentLessonIdx < levelLessons.length - 1
+      ? levelLessons[currentLessonIdx + 1]
+      : null;
+  const savedLessonVocabCount = activeLesson.vocabulary.filter((v) =>
+    Boolean(progress.srsCards[makeCardKey(activeLesson.level, v.hanzi)])
+  ).length;
+  const allVocabSaved =
+    activeLesson.vocabulary.length > 0 &&
+    savedLessonVocabCount === activeLesson.vocabulary.length;
+
+  const handleAddAllVocabToSRS = () => {
+    activeLesson.vocabulary.forEach((v) => {
+      const cardKey = makeCardKey(activeLesson.level, v.hanzi);
+      if (!progress.srsCards[cardKey]) {
+        addOrGetCard({ ...v, level: activeLesson.level });
+      }
+    });
+  };
+
+  const tabItems: { id: LessonTab; label: string }[] = [
+    { id: 'vocab', label: `Từ vựng (${activeLesson.vocabulary.length})` },
+    { id: 'grammar', label: `Ngữ pháp (${activeLesson.grammar.length})` },
+    { id: 'dialogue', label: `Hội thoại (${activeLesson.dialogue.length})` },
+    ...(hasPhoneticsTab ? [{ id: 'phonetics' as LessonTab, label: 'Phát âm & Chữ Hán' }] : []),
+    { id: 'quiz', label: `Kiểm tra (${activeLesson.quiz.length})` },
+  ];
 
   return (
     <div className="space-y-6">
@@ -306,15 +353,12 @@ export function LessonsPage() {
       </div>
 
       {/* Section Tabs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-subtle p-1.5 border border-line">
-        {(
-          [
-            { id: 'vocab', label: `Từ vựng (${activeLesson.vocabulary.length})` },
-            { id: 'grammar', label: `Ngữ pháp (${activeLesson.grammar.length})` },
-            { id: 'dialogue', label: `Hội thoại (${activeLesson.dialogue.length})` },
-            { id: 'quiz', label: `Kiểm tra (${activeLesson.quiz.length})` },
-          ] as { id: LessonTab; label: string }[]
-        ).map((tab) => (
+      <div
+        className={`grid grid-cols-2 ${
+          hasPhoneticsTab ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+        } gap-1.5 rounded-xl bg-subtle p-1.5 border border-line`}
+      >
+        {tabItems.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -332,7 +376,37 @@ export function LessonsPage() {
 
       {/* VOCAB TAB */}
       {activeTab === 'vocab' && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-line bg-surface px-4 py-3">
+            <div className="text-xs sm:text-sm text-ink-secondary">
+              Đã lưu vào Flashcard SRS:{' '}
+              <strong className="text-ink">
+                {savedLessonVocabCount}/{activeLesson.vocabulary.length}
+              </strong>{' '}
+              từ
+            </div>
+            <button
+              type="button"
+              disabled={allVocabSaved}
+              onClick={handleAddAllVocabToSRS}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
+                allVocabSaved
+                  ? 'bg-jade-soft text-jade'
+                  : 'bg-cinnabar text-white hover:bg-cinnabar-hover'
+              }`}
+            >
+              {allVocabSaved ? (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" /> Đã thêm cả bài vào SRS
+                </>
+              ) : (
+                <>
+                  <Plus className="h-3.5 w-3.5" /> Thêm cả bài vào Flashcard SRS
+                </>
+              )}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {activeLesson.vocabulary.map((v) => {
             const cardKey = makeCardKey(activeLesson.level, v.hanzi);
             const saved = progress.srsCards[cardKey];
@@ -415,6 +489,7 @@ export function LessonsPage() {
               </div>
             );
           })}
+          </div>
         </div>
       )}
 
@@ -484,11 +559,21 @@ export function LessonsPage() {
             {activeLesson.dialogue.map((line, idx) => {
               const active = playingLineIdx === idx;
               const isRight = idx % 2 === 1;
+              const showSceneHeader =
+                Boolean(line.scene) &&
+                (idx === 0 || activeLesson.dialogue[idx - 1].scene !== line.scene);
               return (
-                <div
-                  key={idx}
-                  className={`flex ${isRight ? 'justify-end' : 'justify-start'}`}
-                >
+                <div key={idx} className="space-y-3">
+                  {showSceneHeader && (
+                    <div className="flex items-center gap-2 pt-2">
+                      <span className="h-px flex-1 bg-line" />
+                      <span className="rounded-full border border-cinnabar/25 bg-cinnabar-soft px-3 py-1 text-[11px] font-bold text-cinnabar">
+                        {line.scene}
+                      </span>
+                      <span className="h-px flex-1 bg-line" />
+                    </div>
+                  )}
+                  <div className={`flex ${isRight ? 'justify-end' : 'justify-start'}`}>
                   <div
                     className={`max-w-[92%] sm:max-w-[78%] rounded-2xl border p-4 transition-all ${
                       active
@@ -516,10 +601,203 @@ export function LessonsPage() {
                       <AudioButton text={line.zh} size="sm" />
                     </div>
                   </div>
+                  </div>
                 </div>
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* PHONETICS & HANZI TAB */}
+      {activeTab === 'phonetics' && hasPhoneticsTab && (
+        <div className="space-y-6">
+          {activeLesson.phonetics && activeLesson.phonetics.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <Volume2 className="h-4 w-4 text-cinnabar" />
+                <h2 className="text-base font-bold text-ink">Phần Phát âm (拼音)</h2>
+              </div>
+              <div className="space-y-3">
+                {activeLesson.phonetics.map((pt, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-2xl border border-line bg-surface p-5 space-y-3"
+                  >
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-ink">{pt.title}</h3>
+                      <p className="mt-1 text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                        {pt.explanation}
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {pt.examples.map((ex, i) => (
+                        <div
+                          key={i}
+                          className="flex items-center justify-between gap-2.5 rounded-xl border border-line bg-paper px-3.5 py-2.5"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex items-baseline gap-2 flex-wrap">
+                              <span className="font-hanzi text-lg font-bold text-ink">{ex.zh}</span>
+                              <span className="text-xs font-semibold text-cinnabar">{ex.pinyin}</span>
+                            </div>
+                            {ex.vi && (
+                              <div className="text-xs text-ink-muted mt-0.5">{ex.vi}</div>
+                            )}
+                          </div>
+                          <AudioButton text={ex.zh.replace(/\s*\(.*?\)/g, '')} size="sm" />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {activeLesson.hanziNotes && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-2">
+                <PenTool className="h-4 w-4 text-indigo" />
+                <h2 className="text-base font-bold text-ink">Phần Chữ Hán (汉字)</h2>
+              </div>
+
+              <div className="space-y-3">
+                {activeLesson.hanziNotes.strokes && activeLesson.hanziNotes.strokes.length > 0 && (
+                  <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+                    <h3 className="text-sm font-bold text-ink">Các nét cơ bản mới</h3>
+                    <div className="flex flex-wrap gap-2.5">
+                      {activeLesson.hanziNotes.strokes.map((st, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => openWriterFor(st.example)}
+                          className="inline-flex items-center gap-2.5 rounded-xl border border-line bg-paper px-3.5 py-2.5 hover:border-indigo/50 hover:bg-indigo-soft/30 transition-colors cursor-pointer"
+                          title={`Tập viết chữ mẫu ${st.example}`}
+                        >
+                          <span className="font-hanzi text-2xl font-bold text-indigo leading-none">
+                            {st.symbol}
+                          </span>
+                          <div className="text-left">
+                            <div className="text-xs font-semibold text-ink">{st.name}</div>
+                            <div className="text-[11px] text-ink-muted">
+                              Ví dụ: <span className="font-hanzi font-bold text-ink">{st.example}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeLesson.hanziNotes.singleChars && activeLesson.hanziNotes.singleChars.length > 0 && (
+                  <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-ink">Chữ độc thể (chạm để mở Tập viết)</h3>
+                      <span className="text-[11px] text-ink-muted">HanziWriter</span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+                      {activeLesson.hanziNotes.singleChars.map((sc) => (
+                        <button
+                          key={sc.char}
+                          type="button"
+                          onClick={() => openWriterFor(sc.char)}
+                          className="group flex flex-col items-center gap-1 rounded-xl border border-line bg-paper p-3 hover:border-indigo hover:bg-indigo-soft/30 transition-colors cursor-pointer"
+                        >
+                          <span className="font-hanzi text-3xl font-bold text-ink group-hover:text-indigo">
+                            {sc.char}
+                          </span>
+                          <span className="text-xs font-semibold text-cinnabar">{sc.pinyin}</span>
+                          <span className="text-[11px] text-ink-muted text-center">{sc.meaning}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeLesson.hanziNotes.strokeOrderRule && (
+                  <div className="rounded-2xl border border-line bg-surface p-5 space-y-2.5">
+                    <h3 className="text-sm font-bold text-ink">
+                      {activeLesson.hanziNotes.strokeOrderRule.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                      {activeLesson.hanziNotes.strokeOrderRule.rule}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {activeLesson.hanziNotes.strokeOrderRule.examples.map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          onClick={() => openWriterFor(ch)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo/30 bg-indigo-soft/40 px-3 py-1.5 text-sm font-hanzi font-bold text-indigo hover:bg-indigo-soft cursor-pointer"
+                        >
+                          <PenTool className="h-3.5 w-3.5" /> {ch}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeLesson.hanziNotes.structureRule && (
+                  <div className="rounded-2xl border border-line bg-surface p-5 space-y-2.5">
+                    <h3 className="text-sm font-bold text-ink">
+                      {activeLesson.hanziNotes.structureRule.title}
+                    </h3>
+                    <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                      {activeLesson.hanziNotes.structureRule.desc}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      {activeLesson.hanziNotes.structureRule.examples.map((ch) => (
+                        <button
+                          key={ch}
+                          type="button"
+                          onClick={() => openWriterFor(ch)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-indigo/30 bg-indigo-soft/40 px-3 py-1.5 text-sm font-hanzi font-bold text-indigo hover:bg-indigo-soft cursor-pointer"
+                        >
+                          <PenTool className="h-3.5 w-3.5" /> {ch}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {activeLesson.hanziNotes.radicals && activeLesson.hanziNotes.radicals.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {activeLesson.hanziNotes.radicals.map((rad, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-2xl border border-line bg-surface p-5 space-y-3"
+                      >
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-indigo-soft font-hanzi text-2xl font-bold text-indigo shrink-0">
+                            {rad.radical}
+                          </span>
+                          <div>
+                            <div className="text-sm font-bold text-ink">{rad.name}</div>
+                            <div className="text-xs text-ink-secondary">{rad.meaning}</div>
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {rad.examples.map((ex) => (
+                            <button
+                              key={ex.zh}
+                              type="button"
+                              onClick={() => openWriterFor(ex.zh)}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper px-3 py-1.5 text-xs hover:border-indigo cursor-pointer"
+                            >
+                              <span className="font-hanzi text-base font-bold text-ink">{ex.zh}</span>
+                              <span className="text-cinnabar font-medium">{ex.pinyin}</span>
+                              <span className="text-ink-muted">· {ex.vi}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
         </div>
       )}
 
@@ -596,6 +874,70 @@ export function LessonsPage() {
               {isCompleted ? 'Đã hoàn thành bài học' : 'Đánh dấu hoàn thành bài học'}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Culture Note Card (Lessons 5, 10, 15) */}
+      {activeLesson.cultureNote && (
+        <section className="rounded-2xl border border-amber/40 bg-amber-soft/45 p-5 sm:p-6 space-y-3">
+          <div className="flex items-center gap-2 text-amber">
+            <Globe className="h-4 w-4 shrink-0" />
+            <span className="text-xs font-bold uppercase tracking-wider">Góc Văn hóa Trung Quốc</span>
+          </div>
+          <div>
+            <h3 className="text-base sm:text-lg font-bold text-ink">{activeLesson.cultureNote.title}</h3>
+            <div className="font-hanzi text-sm font-semibold text-cinnabar mt-0.5">
+              {activeLesson.cultureNote.titleZh}
+            </div>
+          </div>
+          <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed">
+            {activeLesson.cultureNote.content}
+          </p>
+          <ul className="space-y-1.5 text-xs sm:text-sm text-ink-secondary list-disc pl-5">
+            {activeLesson.cultureNote.tips.map((tip, i) => (
+              <li key={i} className="leading-relaxed">
+                {tip}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* Prev / Next Lesson Footer */}
+      {(prevLesson || nextLesson) && (
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5 pt-2">
+          {prevLesson ? (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLessonId(prevLesson.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-surface px-4 py-3 text-xs sm:text-sm font-semibold text-ink hover:border-cinnabar/50 transition-colors cursor-pointer text-left"
+            >
+              <ArrowLeft className="h-4 w-4 shrink-0 text-ink-muted" />
+              <span className="truncate">
+                Bài {prevLesson.unit}: {prevLesson.title}
+              </span>
+            </button>
+          ) : (
+            <div />
+          )}
+          {nextLesson && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedLessonId(nextLesson.id);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="inline-flex items-center justify-between sm:justify-end gap-2 rounded-xl bg-cinnabar px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-cinnabar-hover transition-colors cursor-pointer text-right"
+            >
+              <span className="truncate">
+                Bài {nextLesson.unit}: {nextLesson.title}
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0" />
+            </button>
+          )}
         </div>
       )}
     </div>
