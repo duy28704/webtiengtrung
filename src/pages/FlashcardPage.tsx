@@ -1,0 +1,408 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bot, CheckCircle2, Layers, PenTool, RotateCcw, Sparkles } from 'lucide-react';
+import type { HSKLevel, SRSCardState, SRSRating } from '../types';
+import { useAppStore } from '../store/useAppStore';
+import { loadLevelVocab } from '../lib/vocabLoader';
+import { createSRSCard, isDueToday, makeCardKey, previewIntervalLabel } from '../lib/srs';
+import { speakChinese } from '../lib/speech';
+import { AudioButton } from '../components/AudioButton';
+
+type StudyMode = 'due' | 'new' | 'all';
+
+const RATING_CONFIG: { rating: SRSRating; label: string; key: string; cls: string }[] = [
+  { rating: 1, label: 'Lại', key: '1', cls: 'bg-cinnabar-soft text-cinnabar border-cinnabar/35 hover:bg-cinnabar hover:text-white' },
+  { rating: 2, label: 'Khó', key: '2', cls: 'bg-amber-soft text-amber border-amber/35 hover:bg-amber hover:text-white' },
+  { rating: 3, label: 'Tốt', key: '3', cls: 'bg-jade-soft text-jade border-jade/35 hover:bg-jade hover:text-white' },
+  { rating: 4, label: 'Dễ', key: '4', cls: 'bg-indigo-soft text-indigo border-indigo/35 hover:bg-indigo hover:text-white' },
+];
+
+export function FlashcardPage() {
+  const {
+    progress,
+    selectedLevel,
+    setSelectedLevel,
+    reviewCard,
+    openWriterFor,
+    openAIWithPrompt,
+  } = useAppStore();
+
+  const [mode, setMode] = useState<StudyMode>('new');
+  const [sessionSize, setSessionSize] = useState(20);
+  const [deck, setDeck] = useState<SRSCardState[]>([]);
+  const [index, setIndex] = useState(0);
+  const [flipped, setFlipped] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [reviewedCount, setReviewedCount] = useState(0);
+  const [sessionDone, setSessionDone] = useState(false);
+
+  const dueCountForLevel = useMemo(
+    () =>
+      Object.values(progress.srsCards).filter((c) => c.level === selectedLevel && isDueToday(c))
+        .length,
+    [progress.srsCards, selectedLevel]
+  );
+
+  const buildDeck = useCallback(
+    async (targetMode: StudyMode, level: HSKLevel, size: number) => {
+      setLoading(true);
+      setFlipped(false);
+      setIndex(0);
+      setReviewedCount(0);
+      setSessionDone(false);
+
+      try {
+        if (targetMode === 'due') {
+          const dueCards = Object.values(progress.srsCards)
+            .filter((c) => c.level === level && isDueToday(c))
+            .sort((a, b) => a.nextReview - b.nextReview)
+            .slice(0, size);
+          setDeck(dueCards);
+        } else if (targetMode === 'all') {
+          const saved = Object.values(progress.srsCards)
+            .filter((c) => c.level === level)
+            .slice(0, size);
+          setDeck(saved);
+        } else {
+          const words = await loadLevelVocab(level);
+          const newCards = words
+            .filter((w) => !progress.srsCards[makeCardKey(level, w.hanzi)])
+            .slice(0, size)
+            .map((w) =>
+              createSRSCard({
+                id: makeCardKey(level, w.hanzi),
+                hanzi: w.hanzi,
+                pinyin: w.pinyin,
+                meaning: w.meaning,
+                level: w.level,
+                radical: w.radical,
+                pos: w.pos,
+              })
+            );
+          setDeck(newCards);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [progress.srsCards]
+  );
+
+  useEffect(() => {
+    void buildDeck(mode, selectedLevel, sessionSize);
+    // Intentionally rebuild only when user changes filters (not on every card review mutation)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, selectedLevel, sessionSize]);
+
+  const currentCard = deck[index];
+
+  const handleRate = useCallback(
+    (rating: SRSRating) => {
+      if (!currentCard) return;
+      reviewCard(
+        {
+          hanzi: currentCard.hanzi,
+          pinyin: currentCard.pinyin,
+          meaning: currentCard.meaning,
+          level: currentCard.level,
+          radical: currentCard.radical,
+          pos: currentCard.pos,
+        },
+        rating
+      );
+      setReviewedCount((n) => n + 1);
+      setFlipped(false);
+      if (index + 1 >= deck.length) {
+        setSessionDone(true);
+      } else {
+        setIndex((i) => i + 1);
+      }
+    },
+    [currentCard, deck.length, index, reviewCard]
+  );
+
+  // Keyboard shortcuts: Space flip, 1-4 rate, A audio
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (!currentCard || sessionDone) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlipped((f) => !f);
+      } else if (e.key.toLowerCase() === 'a') {
+        speakChinese(currentCard.hanzi, {
+          rate: progress.settings.ttsRate,
+          voiceURI: progress.settings.voiceURI,
+        });
+      } else if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        handleRate(Number(e.key) as SRSRating);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [currentCard, flipped, handleRate, progress.settings.ttsRate, progress.settings.voiceURI, sessionDone]);
+
+  return (
+    <div className="space-y-6 max-w-3xl mx-auto">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-ink">Flashcard thông minh (SRS)</h1>
+        <p className="mt-1 text-sm text-ink-secondary">
+          Thuật toán lặp lại ngắt quãng SM-2.
+          <span className="hidden sm:inline">
+            {' '}Phím tắt: <kbd className="rounded bg-subtle px-1.5 py-0.5 font-mono text-xs">Space</kbd> lật thẻ,{' '}
+            <kbd className="rounded bg-subtle px-1.5 py-0.5 font-mono text-xs">A</kbd> nghe,{' '}
+            <kbd className="rounded bg-subtle px-1.5 py-0.5 font-mono text-xs">1–4</kbd> chấm mức nhớ.
+          </span>
+          <span className="sm:hidden"> Chạm vào thẻ để lật và chọn mức độ nhớ.</span>
+        </p>
+      </div>
+
+      {/* Filter Bar */}
+      <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3">
+        <div className="flex overflow-x-auto no-scrollbar items-center gap-2 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
+          {([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => (
+            <button
+              key={lv}
+              type="button"
+              onClick={() => setSelectedLevel(lv)}
+              className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                selectedLevel === lv
+                  ? 'bg-cinnabar text-white'
+                  : 'bg-subtle text-ink-secondary hover:text-ink'
+              }`}
+            >
+              HSK {lv}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-line">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                { id: 'due', label: `Cần ôn (${dueCountForLevel})` },
+                { id: 'new', label: 'Học từ mới' },
+                { id: 'all', label: 'Tất cả đã lưu' },
+              ] as { id: StudyMode; label: string }[]
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setMode(m.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                  mode === m.id
+                    ? 'bg-jade-soft text-jade'
+                    : 'bg-paper border border-line text-ink-secondary hover:text-ink'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-ink-muted">Số thẻ:</span>
+            {[10, 20, 30].map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => setSessionSize(s)}
+                className={`rounded-md px-2 py-1 font-semibold cursor-pointer ${
+                  sessionSize === s ? 'bg-ink text-paper' : 'bg-subtle text-ink-secondary'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Card Area */}
+      {loading ? (
+        <div className="rounded-2xl border border-line bg-surface p-16 text-center text-sm text-ink-muted">
+          Đang tải bộ thẻ từ vựng HSK {selectedLevel}…
+        </div>
+      ) : sessionDone ? (
+        <div className="rounded-2xl border border-line bg-surface p-10 text-center space-y-4">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-jade-soft text-jade">
+            <CheckCircle2 className="h-8 w-8" />
+          </div>
+          <h2 className="text-xl font-bold text-ink">Hoàn thành phiên ôn tập!</h2>
+          <p className="text-sm text-ink-secondary">
+            Bạn vừa ôn xong <strong>{reviewedCount}</strong> thẻ thuộc HSK {selectedLevel}. Lịch ôn tiếp theo đã được tính bằng SM-2.
+          </p>
+          <div className="flex justify-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => void buildDeck('new', selectedLevel, sessionSize)}
+              className="inline-flex items-center gap-2 rounded-xl bg-cinnabar px-4 py-2.5 text-sm font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
+            >
+              <Sparkles className="h-4 w-4" /> Học thêm từ mới
+            </button>
+            <button
+              type="button"
+              onClick={() => void buildDeck(mode, selectedLevel, sessionSize)}
+              className="inline-flex items-center gap-2 rounded-xl border border-line bg-paper px-4 py-2.5 text-sm font-semibold text-ink hover:bg-subtle cursor-pointer"
+            >
+              <RotateCcw className="h-4 w-4" /> Tải lại bộ thẻ
+            </button>
+          </div>
+        </div>
+      ) : !currentCard ? (
+        <div className="rounded-2xl border border-line bg-surface p-12 text-center space-y-3">
+          <Layers className="mx-auto h-10 w-10 text-ink-muted opacity-45" />
+          <h3 className="text-base font-bold text-ink">Chưa có thẻ nào trong mục này</h3>
+          <p className="text-xs text-ink-muted">
+            {mode === 'due'
+              ? `Bạn không còn thẻ HSK ${selectedLevel} nào đến hạn ôn hôm nay!`
+              : 'Hãy chuyển sang tab "Học từ mới" để thêm từ vựng mới vào lộ trình.'}
+          </p>
+          {mode !== 'new' && (
+            <button
+              type="button"
+              onClick={() => setMode('new')}
+              className="inline-flex items-center gap-2 rounded-xl bg-cinnabar px-4 py-2 text-xs font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
+            >
+              Học từ mới HSK {selectedLevel}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {/* Progress */}
+          <div className="flex items-center justify-between text-xs text-ink-muted">
+            <span>
+              Thẻ <strong className="text-ink">{index + 1}</strong> / {deck.length}
+            </span>
+            <span>Đã ôn phiên này: {reviewedCount}</span>
+          </div>
+          <div className="h-1.5 rounded-full bg-subtle overflow-hidden">
+            <div
+              className="h-full bg-cinnabar transition-all duration-300"
+              style={{ width: `${((index + 1) / deck.length) * 100}%` }}
+            />
+          </div>
+
+          {/* 3D Flip Card */}
+          <div
+            className="flip-perspective h-[320px] sm:h-[360px] cursor-pointer"
+            onClick={() => setFlipped((f) => !f)}
+          >
+            <div className={`flip-inner ${flipped ? 'is-flipped' : ''}`}>
+              {/* Front */}
+              <div className="flip-face rounded-3xl border border-line bg-surface shadow-sm p-5 sm:p-8 flex flex-col items-center justify-between">
+                <div className="w-full flex items-center justify-between">
+                  <span className="rounded-full bg-cinnabar-soft px-3 py-1 text-xs font-bold text-cinnabar">
+                    HSK {currentCard.level}
+                  </span>
+                  <AudioButton text={currentCard.hanzi} />
+                </div>
+                <div className="text-center px-2">
+                  <div
+                    className={`font-hanzi font-bold text-ink tracking-wide break-words ${
+                      currentCard.hanzi.length >= 4
+                        ? 'text-4xl sm:text-6xl'
+                        : 'text-5xl sm:text-7xl'
+                    }`}
+                  >
+                    {currentCard.hanzi}
+                  </div>
+                  {currentCard.radical && (
+                    <div className="mt-4 text-xs text-ink-muted">
+                      Bộ thủ: <span className="font-hanzi text-sm text-ink-secondary">{currentCard.radical}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="text-xs text-ink-muted text-center">
+                  <span className="hidden sm:inline">Bấm vào thẻ (hoặc Space) để xem Pinyin &amp; nghĩa</span>
+                  <span className="sm:hidden">Chạm vào thẻ để xem đáp án</span>
+                </div>
+              </div>
+
+              {/* Back */}
+              <div className="flip-face flip-back rounded-3xl border border-cinnabar/35 bg-surface shadow-sm p-5 sm:p-8 flex flex-col items-center justify-between gap-2">
+                <div className="w-full flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="rounded-full bg-cinnabar-soft px-3 py-1 text-xs font-bold text-cinnabar shrink-0">
+                      HSK {currentCard.level}
+                    </span>
+                    {currentCard.pos && (
+                      <span className="rounded-full bg-subtle px-2.5 py-1 text-[11px] font-medium text-ink-secondary truncate">
+                        {currentCard.pos}
+                      </span>
+                    )}
+                  </div>
+                  <AudioButton text={currentCard.hanzi} />
+                </div>
+
+                <div className="text-center space-y-1.5 sm:space-y-2 max-w-md w-full overflow-y-auto px-1 my-auto">
+                  <div
+                    className={`font-hanzi font-bold text-ink ${
+                      currentCard.hanzi.length >= 4 ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+                    }`}
+                  >
+                    {currentCard.hanzi}
+                  </div>
+                  <div className="text-lg sm:text-xl font-semibold text-cinnabar">{currentCard.pinyin}</div>
+                  <div className="text-sm sm:text-lg text-ink-secondary leading-relaxed">
+                    {currentCard.meaning}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => openWriterFor(currentCard.hanzi)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-semibold text-ink-secondary hover:text-indigo cursor-pointer"
+                  >
+                    <PenTool className="h-3.5 w-3.5" /> Tập viết chữ này
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openAIWithPrompt({
+                        mode: 'explain',
+                        level: currentCard.level,
+                        prompt: `Hãy giải thích từ "${currentCard.hanzi}" (${currentCard.pinyin} - ${currentCard.meaning}) và đặt 2 câu ví dụ ngắn.`,
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-paper px-3 py-2 text-xs font-semibold text-ink-secondary hover:text-cinnabar cursor-pointer"
+                  >
+                    <Bot className="h-3.5 w-3.5" /> Hỏi AI giải thích
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* SM-2 Rating Buttons */}
+          {flipped ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+              {RATING_CONFIG.map((btn) => (
+                <button
+                  key={btn.rating}
+                  type="button"
+                  onClick={() => handleRate(btn.rating)}
+                  className={`min-h-[54px] rounded-2xl border py-2.5 px-2 flex flex-col items-center justify-center gap-0.5 font-semibold transition-colors cursor-pointer ${btn.cls}`}
+                >
+                  <span className="text-sm">{btn.label}</span>
+                  <span className="text-[11px] opacity-80">
+                    {previewIntervalLabel(currentCard, btn.rating)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setFlipped(true)}
+              className="w-full rounded-2xl bg-cinnabar py-3.5 text-sm font-semibold text-white hover:bg-cinnabar-hover transition-colors cursor-pointer"
+            >
+              Hiện đáp án
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

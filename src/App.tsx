@@ -1,0 +1,45 @@
+import { Layout } from './components/Layout';
+import { useAppStore } from './store/useAppStore';
+import { Dashboard } from './pages/Dashboard';
+import { LessonsPage } from './pages/LessonsPage';
+import { FlashcardPage } from './pages/FlashcardPage';
+import { WritingPage } from './pages/WritingPage';
+import { PinyinListeningPage } from './pages/PinyinListeningPage';
+import { SpeakingPage } from './pages/SpeakingPage';
+import { ExamPage } from './pages/ExamPage';
+import { DictionaryPage } from './pages/DictionaryPage';
+import { AITutorPage } from './pages/AITutorPage';
+import { SettingsPage } from './pages/SettingsPage';
+
+export default function App() {
+  const { route } = useAppStore();
+
+  const renderPage = () => {
+    switch (route) {
+      case 'dashboard':
+        return <Dashboard />;
+      case 'lessons':
+        return <LessonsPage />;
+      case 'flashcards':
+        return <FlashcardPage />;
+      case 'writing':
+        return <WritingPage />;
+      case 'pinyin':
+        return <PinyinListeningPage />;
+      case 'speaking':
+        return <SpeakingPage />;
+      case 'exam':
+        return <ExamPage />;
+      case 'dictionary':
+        return <DictionaryPage />;
+      case 'ai':
+        return <AITutorPage />;
+      case 'settings':
+        return <SettingsPage />;
+      default:
+        return <Dashboard />;
+    }
+  };
+
+  return <Layout>{renderPage()}</Layout>;
+}

@@ -1,0 +1,9 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env.local
+*.pdf
+.DS_Store
+scripts/__pycache__
+scripts/.cache

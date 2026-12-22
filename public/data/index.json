@@ -1,0 +1,16 @@
+{
+  "total": 5363,
+  "levels": {
+    "1": 506,
+    "2": 750,
+    "3": 953,
+    "4": 972,
+    "5": 1059,
+    "6": 1123
+  },
+  "generatedAt": "2026-12-22T14:04:07.721156+00:00",
+  "sources": [
+    "drkameleon/complete-hsk-vocabulary (HSK 3.0 n1–n6)",
+    "ph0ngp/CVDICT (CC BY-SA 4.0)"
+  ]
+}

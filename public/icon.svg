@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="8" y="8" width="112" height="112" rx="22" fill="#C83E2B" />
+  <rect x="16" y="16" width="96" height="96" rx="15" fill="none" stroke="#FAF8F4" stroke-opacity="0.35" stroke-width="2.5" />
+  <text
+    x="64"
+    y="86"
+    font-family="'Noto Serif SC', 'Microsoft YaHei', serif"
+    font-size="68"
+    font-weight="700"
+    text-anchor="middle"
+    fill="#FAF8F4"
+  >汉</text>
+</svg>

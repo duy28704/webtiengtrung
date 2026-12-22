@@ -1,0 +1,173 @@
+export type HSKLevel = 1 | 2 | 3 | 4 | 5 | 6;
+
+export type NavRoute =
+  | 'dashboard'
+  | 'lessons'
+  | 'flashcards'
+  | 'writing'
+  | 'pinyin'
+  | 'speaking'
+  | 'exam'
+  | 'dictionary'
+  | 'ai'
+  | 'settings';
+
+export interface VocabWord {
+  id: string;
+  hanzi: string;
+  pinyin: string;
+  pinyinPlain: string;
+  meaning: string;
+  pos: string;
+  radical: string;
+  level: HSKLevel;
+  freq: number;
+}
+
+export interface VocabIndex {
+  total: number;
+  levels: Record<string, number>;
+  generatedAt: string;
+  sources: string[];
+}
+
+export interface LessonVocabItem {
+  hanzi: string;
+  pinyin: string;
+  meaning: string;
+  pos?: string;
+}
+
+export interface GrammarExample {
+  zh: string;
+  pinyin: string;
+  vi: string;
+}
+
+export interface GrammarPoint {
+  pattern: string;
+  title: string;
+  explanation: string;
+  examples: GrammarExample[];
+}
+
+export interface DialogueLine {
+  speaker: string;
+  zh: string;
+  pinyin: string;
+  vi: string;
+}
+
+export interface LessonQuizItem {
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation: string;
+}
+
+export interface Lesson {
+  id: string;
+  level: HSKLevel;
+  unit: number;
+  title: string;
+  titleZh: string;
+  titlePinyin: string;
+  description: string;
+  vocabulary: LessonVocabItem[];
+  grammar: GrammarPoint[];
+  dialogue: DialogueLine[];
+  quiz: LessonQuizItem[];
+}
+
+export type SRSRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
+
+export interface SRSCardState {
+  id: string; // `${level}:${hanzi}` or VocabWord.id
+  hanzi: string;
+  pinyin: string;
+  meaning: string;
+  level: HSKLevel;
+  radical?: string;
+  pos?: string;
+  repetitions: number;
+  interval: number; // days
+  easeFactor: number;
+  nextReview: number; // epoch ms
+  lastReview?: number;
+}
+
+export type ExamQuestionType = 'listening' | 'vocab' | 'fill' | 'order';
+
+export interface ExamQuestion {
+  id: string;
+  type: ExamQuestionType;
+  level: HSKLevel;
+  prompt: string;
+  audioText?: string;
+  subText?: string;
+  options?: string[];
+  answer: string;
+  words?: string[]; // for sentence-order
+  pinyin?: string;
+  vi?: string;
+  explanation: string;
+}
+
+export interface ExamResult {
+  id: string;
+  level: HSKLevel;
+  mode: 'practice' | 'mock';
+  total: number;
+  correct: number;
+  scorePercent: number;
+  durationSec: number;
+  date: string; // ISO
+}
+
+export interface SpeakingPrompt {
+  id: string;
+  level: HSKLevel;
+  zh: string;
+  pinyin: string;
+  vi: string;
+  category: string;
+  tip: string;
+}
+
+export type AIMode = 'roleplay' | 'correct' | 'explain';
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  timestamp: number;
+}
+
+export interface UserSettings {
+  theme: 'light' | 'dark';
+  dailyGoal: number;
+  ttsRate: number;
+  voiceURI: string;
+  showPinyin: boolean;
+  showVietnamese: boolean;
+  geminiApiKey: string;
+  geminiModel:
+    | 'gemini-3.5-flash'
+    | 'gemini-3.5-flash-lite'
+    | 'gemini-3.1-flash-lite'
+    | 'gemini-3.1-pro-preview';
+  voiceWarningDismissed: boolean;
+}
+
+export interface UserProgress {
+  srsCards: Record<string, SRSCardState>;
+  completedLessons: string[];
+  examHistory: ExamResult[];
+  streak: {
+    current: number;
+    best: number;
+    lastActiveDate: string; // YYYY-MM-DD
+  };
+  activityLog: Record<string, number>; // YYYY-MM-DD -> actions count
+  settings: UserSettings;
+}
