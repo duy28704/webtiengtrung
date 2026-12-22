@@ -19,7 +19,7 @@ import type { HSKLevel, VocabIndex } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { ALL_LESSONS, getLessonById } from '../data/lessons';
 import { getMockExamSetById } from '../data/mockExamSets';
-import { gradeQuestion } from '../lib/examGenerator';
+import { getQuestionItemCount, gradeQuestion } from '../lib/examGenerator';
 import { loadVocabIndex } from '../lib/vocabLoader';
 import { getCardStatus, isDueToday } from '../lib/srs';
 import { formatShortDate, getTodayKey } from '../lib/vietnamese';
@@ -221,9 +221,14 @@ export function Dashboard() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {pausedMockList.slice(0, 2).map((d) => {
-              const answered = d.questions.filter((q) =>
-                gradeQuestion(q, d.answers[q.id]).isAnswered
-              ).length;
+              const answered = d.questions.reduce(
+                (sum, q) => sum + gradeQuestion(q, d.answers[q.id]).answeredCount,
+                0
+              );
+              const totalItems = d.questions.reduce(
+                (sum, q) => sum + getQuestionItemCount(q),
+                0
+              );
               const mins = Math.floor(d.secondsLeft / 60);
               const secs = String(d.secondsLeft % 60).padStart(2, '0');
               return (
@@ -239,7 +244,7 @@ export function Dashboard() {
                     </div>
                     <div className="text-xs font-bold text-ink truncate mt-0.5">{d.examTitle}</div>
                     <div className="text-[11px] text-ink-secondary inline-flex items-center gap-1.5 mt-0.5">
-                      <span>{answered}/{d.questions.length} mục</span>
+                      <span>{answered}/{totalItems} câu</span>
                       <span>·</span>
                       <Clock className="h-3 w-3" />
                       <span className="font-mono">{mins}:{secs}</span>

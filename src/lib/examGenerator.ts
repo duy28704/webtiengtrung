@@ -15,6 +15,7 @@ import {
 } from '../data/examBank';
 import { CURATED_WORD_BANK_SETS } from '../data/wordBankData';
 import { CURATED_PASSAGE_CLOZE, CURATED_READING_COMP } from '../data/readingBank';
+import { gradeEssayOffline } from '../data/essayBank';
 
 export const CATEGORY_META: Record<
   ExerciseCategory,
@@ -65,7 +66,20 @@ export const CATEGORY_META: Record<
     shortLabel: 'Viết chữ Hán',
     desc: 'Gõ chữ Giản thể theo Pinyin & ngữ cảnh',
   },
+  essay: {
+    label: 'Tự luận / Viết đoạn văn',
+    shortLabel: 'Viết đoạn văn',
+    desc: 'Ghép từ khóa, viết chủ đề hoặc tóm tắt 缩写',
+  },
 };
+
+export function getQuestionItemCount(q: ExamQuestion): number {
+  if (q.category === 'word_bank' && q.bankItems) return q.bankItems.length;
+  if (q.category === 'passage_cloze' && q.passageAnswers) return q.passageAnswers.length;
+  if (q.category === 'reading_comp' && q.subQuestions) return q.subQuestions.length;
+  if (q.category === 'matching' && q.pairs) return q.pairs.length;
+  return 1;
+}
 
 export const ALL_CATEGORIES: ExerciseCategory[] = [
   'mcq',
@@ -165,6 +179,7 @@ export function generateExamQuestions(params: {
     reading_comp: 0,
     listening: 0,
     pinyin_write: 0,
+    essay: 0,
   };
 
   for (let i = 0; i < count; i += 1) {
@@ -467,6 +482,7 @@ export function generateExamQuestions(params: {
     reading_comp: pushReadingComp,
     listening: pushListening,
     pinyin_write: pushFill,
+    essay: pushFill,
   };
 
   for (const cat of activeCats) {
@@ -483,9 +499,22 @@ export interface GradeSummary {
   total: number;
   isFullyCorrect: boolean;
   isAnswered: boolean;
+  answeredCount: number;
 }
 
 export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): GradeSummary {
+  if (q.category === 'essay') {
+    const res = gradeEssayOffline(q, ans?.single ?? '');
+    const isAnswered = res.charCount > 0;
+    return {
+      correct: res.score50,
+      total: 50,
+      isFullyCorrect: res.score50 >= 30,
+      isAnswered,
+      answeredCount: isAnswered ? 1 : 0,
+    };
+  }
+
   if (q.category === 'word_bank' && q.bankItems) {
     const total = q.bankItems.length;
     let correct = 0;
@@ -502,6 +531,7 @@ export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): Grade
       total,
       isFullyCorrect: correct === total,
       isAnswered: answeredCount > 0,
+      answeredCount,
     };
   }
 
@@ -521,6 +551,7 @@ export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): Grade
       total,
       isFullyCorrect: correct === total,
       isAnswered: answeredCount > 0,
+      answeredCount,
     };
   }
 
@@ -540,6 +571,7 @@ export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): Grade
       total,
       isFullyCorrect: correct === total,
       isAnswered: answeredCount > 0,
+      answeredCount,
     };
   }
 
@@ -559,10 +591,11 @@ export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): Grade
       total,
       isFullyCorrect: correct === total,
       isAnswered: answeredCount > 0,
+      answeredCount,
     };
   }
 
-  // Single-answer questions: mcq, fill, order, listening
+  // Single-answer questions: mcq, fill, order, listening, pinyin_write
   const userVal = ans?.single ?? '';
   const isAnswered = userVal.trim().length > 0;
   const isCorrect =
@@ -575,5 +608,6 @@ export function gradeQuestion(q: ExamQuestion, ans?: QuestionAnswerState): Grade
     total: 1,
     isFullyCorrect: isCorrect,
     isAnswered,
+    answeredCount: isAnswered ? 1 : 0,
   };
 }

@@ -1,4 +1,4 @@
-import type { AIMode, ChatMessage, HSKLevel } from '../types';
+import type { AIEssayFeedback, AIMode, ChatMessage, ExamQuestion, HSKLevel } from '../types';
 
 export type GeminiModel =
   | 'gemini-3.5-flash'
@@ -129,4 +129,98 @@ export async function testGeminiConnection(apiKey: string, model: GeminiModel): 
       },
     ],
   });
+}
+
+export async function gradeEssayWithGemini(params: {
+  apiKey: string;
+  model: GeminiModel;
+  question: ExamQuestion;
+  essayText: string;
+}): Promise<AIEssayFeedback> {
+  const { apiKey, model, question, essayText } = params;
+  if (!apiKey.trim()) {
+    throw new Error('Bạn chưa nhập Google Gemini API key trong trang Cài đặt.');
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+
+  const taskDesc = [
+    `Cấp độ: HSK ${question.level} (${question.essayType === 'summary' ? 'Tóm tắt 缩写' : question.essayType === 'keywords' ? 'Ghép từ khóa viết đoạn' : 'Nghị luận / Chủ đề'}).`,
+    `Đề bài: ${question.prompt}`,
+    question.requiredWords?.length ? `Từ khóa yêu cầu: ${question.requiredWords.join('、')}` : '',
+    question.sourcePassageZh ? `Bài đọc gốc: ${question.sourcePassageZh}` : '',
+    `Độ dài khuyến nghị: ${question.minChars ?? 60}–${question.targetChars ?? 100} chữ Hán.`,
+    `Bài làm của thí sinh:\n${essayText.trim()}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const systemText =
+    'Bạn là giám khảo chấm thi viết HSK 3.0 chuyên nghiệp cho người Việt Nam. ' +
+    'QUY TẮC BẮT BUỘC: Chỉ dùng chữ Hán Giản thể (KHÔNG dùng Phồn thể, KHÔNG ghi âm Hán Việt). ' +
+    'Chấm điểm nghiêm túc nhưng khích lệ theo thang 0–50 điểm dựa trên: độ hoàn thành yêu cầu/từ khóa, ngữ pháp, từ vựng, độ mạch lạc và độ dài. ' +
+    'BẮT BUỘC chỉ trả về đúng 1 JSON object hợp lệ với 4 khóa: ' +
+    '{"score50": number (0..50), "strengths": string (tiếng Việt ngắn gọn), "errors": string (tiếng Việt, chỉ rõ lỗi ngữ pháp/từ vựng/dấu câu và cách sửa), "improvedSample": string (bài viết nâng cấp bằng tiếng Trung Giản thể)}.';
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemText }] },
+        contents: [{ role: 'user', parts: [{ text: taskDesc }] }],
+        generationConfig: {
+          temperature: 0.25,
+          maxOutputTokens: 1200,
+          responseMimeType: 'application/json',
+        },
+      }),
+    });
+  } catch {
+    throw new Error('Không thể kết nối đến Google Gemini API. Vui lòng kiểm tra mạng.');
+  }
+
+  if (!response.ok) {
+    let errDetail = '';
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string } };
+      errDetail = errJson.error?.message ?? '';
+    } catch {
+      // ignore
+    }
+    throw new Error(`Lỗi chấm bài AI Gemini (${response.status}): ${errDetail || 'Không xác định.'}`);
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim() ?? '';
+  if (!raw) {
+    throw new Error('Gemini không trả về kết quả chấm bài.');
+  }
+
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned) as Partial<AIEssayFeedback>;
+    const score = Math.max(0, Math.min(50, Math.round(Number(parsed.score50) || 0)));
+    return {
+      score50: score,
+      strengths: String(parsed.strengths ?? 'Đã hoàn thành ý chính của đề bài.'),
+      errors: String(parsed.errors ?? 'Không phát hiện lỗi nghiêm trọng.'),
+      improvedSample: String(parsed.improvedSample ?? question.sampleEssay ?? ''),
+    };
+  } catch {
+    // Safe fallback if model returned prose instead of strict JSON
+    const numMatch = cleaned.match(/(\d{1,2})\s*\/\s*50/);
+    const score = numMatch ? Math.max(0, Math.min(50, Number(numMatch[1]))) : 30;
+    return {
+      score50: score,
+      strengths: 'Đã chấm sơ bộ bằng AI Gemini.',
+      errors: cleaned.slice(0, 600),
+      improvedSample: question.sampleEssay ?? '',
+    };
+  }
 }

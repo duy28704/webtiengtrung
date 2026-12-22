@@ -11,10 +11,12 @@ import {
   Play,
   RotateCcw,
   Shuffle,
+  Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
 import type {
+  AIEssayFeedback,
   ExamQuestion,
   HSKLevel,
   HSKSectionKey,
@@ -29,7 +31,9 @@ import {
   getMockExamSetsForLevel,
   type HSKScoringReport,
 } from '../data/mockExamSets';
-import { CATEGORY_META, gradeQuestion } from '../lib/examGenerator';
+import { gradeEssayOffline } from '../data/essayBank';
+import { gradeEssayWithGemini } from '../lib/gemini';
+import { CATEGORY_META, getQuestionItemCount, gradeQuestion } from '../lib/examGenerator';
 import { useAppStore } from '../store/useAppStore';
 import { formatShortDate } from '../lib/vietnamese';
 import { QuestionRenderer } from '../components/exam/QuestionRenderer';
@@ -79,6 +83,9 @@ export function MockExamPage() {
   const [report, setReport] = useState<HSKScoringReport | null>(null);
   const [reviewSection, setReviewSection] = useState<HSKSectionKey>('listening');
   const [finalDurationSec, setFinalDurationSec] = useState(0);
+  const [aiFeedbackMap, setAiFeedbackMap] = useState<Record<string, AIEssayFeedback>>({});
+  const [aiGradingId, setAiGradingId] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
 
   const scale = getLevelScale(selectedLevel);
   const fixedSets = getMockExamSetsForLevel(selectedLevel);
@@ -138,6 +145,9 @@ export function MockExamPage() {
     const used = Math.max(1, totalDurationSec - secondsRef.current);
     const rpt = computeHSKScores(selectedLevel, questions, answers);
     setReport(rpt);
+    setAiFeedbackMap({});
+    setAiError(null);
+    setAiGradingId(null);
     setFinalDurationSec(used);
     setReviewSection('listening');
     deleteMockExamDraft(examSetId);
@@ -270,6 +280,57 @@ export function MockExamPage() {
     [progress.examHistory]
   );
 
+  const handleGradeEssayAI = async (item: ExamQuestion) => {
+    const essayText = (answers[item.id]?.single ?? '').trim();
+    if (!essayText) {
+      setAiError('Bài viết đang trống, không thể gửi AI chấm.');
+      return;
+    }
+    const apiKey = progress.settings.geminiApiKey.trim();
+    if (!apiKey) {
+      setAiError('Bạn chưa nhập Gemini API key trong trang Cài đặt.');
+      return;
+    }
+    setAiError(null);
+    setAiGradingId(item.id);
+    try {
+      const feedback = await gradeEssayWithGemini({
+        apiKey,
+        model: progress.settings.geminiModel,
+        question: item,
+        essayText,
+      });
+      setAiFeedbackMap((prev) => {
+        const next = { ...prev, [item.id]: feedback };
+        const updated = computeHSKScores(selectedLevel, questions, answers, next);
+        setReport(updated);
+        return next;
+      });
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Lỗi khi chấm bài bằng AI Gemini.');
+    } finally {
+      setAiGradingId(null);
+    }
+  };
+
+  const countSectionItems = (qs: ExamQuestion[], ansMap: Record<string, QuestionAnswerState>) => {
+    let total = 0;
+    let answered = 0;
+    for (const item of qs) {
+      total += getQuestionItemCount(item);
+      answered += gradeQuestion(item, ansMap[item.id]).answeredCount;
+    }
+    return { answered, total };
+  };
+
+  const formatRangeLabel = (item: ExamQuestion, fallbackIdx: number) => {
+    if (item.startNumber === undefined) return `${fallbackIdx + 1}`;
+    if (item.endNumber !== undefined && item.endNumber > item.startNumber) {
+      return `${item.startNumber}–${item.endNumber}`;
+    }
+    return `${item.startNumber}`;
+  };
+
   const allPausedDrafts = useMemo(
     () => Object.values(progress.mockExamDrafts).sort((a, b) => b.updatedAt - a.updatedAt),
     [progress.mockExamDrafts]
@@ -282,7 +343,7 @@ export function MockExamPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Thi thử HSK 3.0 chuẩn thực tế</h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Cấu trúc phần thi giống đề HSK chính thức, chấm theo <strong>thang điểm 200 (HSK 1–2)</strong> và <strong>300 (HSK 3–6)</strong>, tự động lưu bài làm dở khi thoát web.
+            Đúng số lượng câu hỏi (40–82 câu), thời lượng (35–120 phút) và quy tắc thi thật: <strong>HSK 1 có Pinyin (200đ)</strong>, <strong>HSK 2–6 không Pinyin và có phần Viết (300đ)</strong>. Tự động lưu bài làm dở khi thoát web.
           </p>
         </div>
 
@@ -295,9 +356,7 @@ export function MockExamPage() {
             </div>
             <div className="space-y-2">
               {allPausedDrafts.map((d) => {
-                const answered = d.questions.filter((q) =>
-                  gradeQuestion(q, d.answers[q.id]).isAnswered
-                ).length;
+                const { answered, total } = countSectionItems(d.questions, d.answers);
                 return (
                   <div
                     key={d.examSetId}
@@ -306,7 +365,7 @@ export function MockExamPage() {
                     <div className="text-xs sm:text-sm">
                       <div className="font-bold text-ink">{d.examTitle}</div>
                       <div className="text-xs text-ink-muted mt-0.5">
-                        Đã làm {answered}/{d.questions.length} mục · Còn lại{' '}
+                        Đã làm {answered}/{total} câu · Còn lại{' '}
                         <strong className="font-mono text-cinnabar">{formatTimer(d.secondsLeft)}</strong>
                         {d.flaggedIds.length > 0 && ` · ${d.flaggedIds.length} câu cắm cờ`}
                       </div>
@@ -357,13 +416,12 @@ export function MockExamPage() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-paper border border-line px-4 py-3 text-xs">
             <div className="space-y-0.5">
               <div className="font-bold text-ink">
-                Thang điểm HSK {selectedLevel}: {scale.maxScore} điểm · Đạt ≥ {scale.passScore} điểm (合格)
+                HSK {selectedLevel} chuẩn 3.0: {scale.totalQuestions} câu · {scale.durationMin} phút · Thang {scale.maxScore}đ (Đạt ≥ {scale.passScore}đ · 合格)
               </div>
               <div className="text-ink-muted">
-                {scale.hasWriting
-                  ? 'Phần I Nghe (100đ) · Phần II Đọc (100đ) · Phần III Viết (100đ)'
-                  : 'Phần I Nghe (100đ) · Phần II Đọc (100đ)'}{' '}
-                · Thời gian {scale.durationMin} phút
+                Nghe {scale.targets.listening} câu (100đ) · Đọc {scale.targets.reading} câu (100đ)
+                {scale.hasWriting ? ` · Viết ${scale.targets.writing} câu (100đ)` : ''}{' '}
+                · {scale.showPinyin ? 'Có hiển thị Pinyin' : 'Ẩn Pinyin như thi thật'}
               </div>
             </div>
             <label className="inline-flex items-center gap-2 cursor-pointer shrink-0 select-none">
@@ -663,34 +721,109 @@ export function MockExamPage() {
           </div>
 
           <div className="space-y-3">
+            {aiError && reviewSection === 'writing' && (
+              <div className="rounded-xl border border-cinnabar/40 bg-cinnabar-soft px-4 py-2.5 text-xs text-cinnabar font-medium">
+                {aiError}
+              </div>
+            )}
             {reviewItems.map((item, idx) => {
               const g = gradeQuestion(item, answers[item.id]);
+              const isEssay = item.category === 'essay';
+              const offlineEssay = isEssay ? gradeEssayOffline(item, answers[item.id]?.single ?? '') : null;
+              const aiFeedback = aiFeedbackMap[item.id];
+              const displayCorrect = aiFeedback ? aiFeedback.score50 : g.correct;
+              const displayFullyCorrect = aiFeedback ? aiFeedback.score50 >= 30 : g.isFullyCorrect;
+              const numLabel = formatRangeLabel(item, idx);
+
               return (
-                <div key={item.id} className="rounded-2xl border border-line bg-surface p-4 space-y-2">
+                <div key={item.id} className="rounded-2xl border border-line bg-surface p-4 space-y-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="text-sm font-bold text-ink">
                       <span className="mr-2 rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
                         {CATEGORY_META[item.category].shortLabel}
                       </span>
-                      Câu {idx + 1}:{' '}
+                      Câu {numLabel}:{' '}
                       <span className="font-hanzi-sans">{item.passageTitle ?? item.prompt}</span>
                     </div>
                     <span
                       className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold shrink-0 ${
-                        g.isFullyCorrect
+                        displayFullyCorrect
                           ? 'bg-jade-soft text-jade'
                           : 'bg-cinnabar-soft text-cinnabar'
                       }`}
                     >
-                      {g.isFullyCorrect ? (
+                      {displayFullyCorrect ? (
                         <CheckCircle2 className="h-3.5 w-3.5" />
                       ) : (
                         <XCircle className="h-3.5 w-3.5" />
                       )}
-                      {g.correct}/{g.total}
+                      {displayCorrect}/{g.total}
                     </span>
                   </div>
-                  <div className="text-xs text-ink-secondary leading-relaxed">{item.explanation}</div>
+
+                  {isEssay ? (
+                    <div className="space-y-2.5 text-xs">
+                      <div className="rounded-xl bg-paper border border-line p-3 space-y-1">
+                        <div className="font-bold text-ink">Bài viết của bạn ({offlineEssay?.charCount ?? 0} chữ Hán):</div>
+                        <div className="font-hanzi text-sm text-ink whitespace-pre-wrap leading-relaxed">
+                          {(answers[item.id]?.single ?? '').trim() || '(Chưa nhập bài viết)'}
+                        </div>
+                      </div>
+
+                      {offlineEssay && (
+                        <div className="text-ink-secondary leading-relaxed">
+                          <strong className="text-ink">Chấm nhanh offline:</strong> {offlineEssay.feedback}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={aiGradingId === item.id || !(answers[item.id]?.single ?? '').trim()}
+                          onClick={() => void handleGradeEssayAI(item)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-indigo px-3.5 py-2 text-xs font-bold text-white hover:opacity-90 disabled:opacity-45 cursor-pointer"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          {aiGradingId === item.id
+                            ? 'AI đang chấm bài…'
+                            : aiFeedback
+                              ? 'Chấm lại bằng AI Gemini'
+                              : 'Chấm & nhận xét chi tiết bằng AI Gemini'}
+                        </button>
+                      </div>
+
+                      {aiFeedback && (
+                        <div className="rounded-xl border border-indigo/35 bg-indigo-soft/40 p-3.5 space-y-1.5">
+                          <div className="font-bold text-indigo">
+                            Nhận xét từ AI Gemini: {aiFeedback.score50}/50 điểm
+                          </div>
+                          <div className="text-ink-secondary">
+                            <strong className="text-ink">Điểm mạnh:</strong> {aiFeedback.strengths}
+                          </div>
+                          <div className="text-ink-secondary">
+                            <strong className="text-ink">Lỗi &amp; góp ý sửa:</strong> {aiFeedback.errors}
+                          </div>
+                          {aiFeedback.improvedSample && (
+                            <div className="pt-1.5 border-t border-indigo/20">
+                              <strong className="text-ink">Phiên bản nâng cấp gợi ý:</strong>
+                              <p className="mt-1 font-hanzi text-sm text-ink leading-relaxed">
+                                {aiFeedback.improvedSample}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {item.sampleEssay && (
+                        <div className="rounded-xl border border-line bg-paper p-3 space-y-1">
+                          <div className="font-bold text-ink">Bài văn mẫu tham khảo:</div>
+                          <p className="font-hanzi text-sm text-ink leading-relaxed">{item.sampleEssay}</p>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="text-xs text-ink-secondary leading-relaxed">{item.explanation}</div>
+                  )}
                 </div>
               );
             })}
@@ -783,9 +916,7 @@ export function MockExamPage() {
       >
         {sectionTabs.map((sec) => {
           const secQs = questions.filter((item) => (item.section ?? 'reading') === sec);
-          const answeredCount = secQs.filter((item) =>
-            gradeQuestion(item, answers[item.id]).isAnswered
-          ).length;
+          const { answered, total } = countSectionItems(secQs, answers);
           const active = !onlyFlagged && activeSection === sec;
           const Icon = SECTION_META[sec].icon;
           return (
@@ -798,7 +929,7 @@ export function MockExamPage() {
               }`}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{SECTION_META[sec].zh} · {answeredCount}/{secQs.length}</span>
+              <span className="truncate">{SECTION_META[sec].zh} · {answered}/{total}</span>
             </button>
           );
         })}
@@ -811,12 +942,16 @@ export function MockExamPage() {
           const g = gradeQuestion(item, answers[item.id]);
           const itemFlagged = flaggedIds.includes(item.id);
           const active = i === currentIdx;
+          const label = formatRangeLabel(item, localIdx);
+          const isRange = label.includes('–');
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setCurrentIdx(i)}
-              className={`relative shrink-0 h-9 w-9 sm:h-8 sm:w-8 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+              className={`relative shrink-0 h-9 sm:h-8 ${
+                isRange ? 'px-2.5 min-w-[46px]' : 'w-9 sm:w-8'
+              } rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                 active
                   ? 'bg-cinnabar text-white'
                   : g.isAnswered
@@ -824,7 +959,7 @@ export function MockExamPage() {
                     : 'bg-surface border border-line text-ink-muted hover:text-ink'
               }`}
             >
-              {onlyFlagged ? i + 1 : localIdx + 1}
+              {label}
               {itemFlagged && (
                 <span className="absolute -top-1 -right-1 h-2.5 w-2.5 rounded-full bg-amber ring-2 ring-paper" />
               )}
@@ -840,7 +975,7 @@ export function MockExamPage() {
         onChange={(next) => setAnswers((prev) => ({ ...prev, [q.id]: next }))}
         mode="mock"
         checked={false}
-        showPinyin={false}
+        showPinyin={scale.showPinyin}
         flagged={isFlagged}
         onToggleFlag={() => toggleFlag(q.id)}
         maxAudioPlays={limitListening && q.category === 'listening' ? 2 : undefined}

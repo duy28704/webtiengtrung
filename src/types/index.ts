@@ -106,7 +106,15 @@ export type ExerciseCategory =
   | 'passage_cloze'
   | 'reading_comp'
   | 'listening'
-  | 'pinyin_write';
+  | 'pinyin_write'
+  | 'essay';
+
+export interface AIEssayFeedback {
+  score50: number;
+  strengths: string;
+  errors: string;
+  improvedSample: string;
+}
 
 export type HSKSectionKey = 'listening' | 'reading' | 'writing';
 
@@ -161,7 +169,16 @@ export interface ExamQuestion {
   prompt: string;
   section?: HSKSectionKey;
   sectionPartLabel?: string;
+  startNumber?: number;
+  endNumber?: number;
   targetPinyin?: string; // for pinyin_write (always shown even in mock exam)
+  // Essay (HSK 5-6)
+  essayType?: 'keywords' | 'topic' | 'summary';
+  requiredWords?: string[];
+  sourcePassageZh?: string;
+  minChars?: number;
+  targetChars?: number;
+  sampleEssay?: string;
   mcqVariant?: MCQVariant;
   audioText?: string;
   transcript?: string;

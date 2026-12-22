@@ -1,4 +1,5 @@
 import type {
+  AIEssayFeedback,
   ExamQuestion,
   HSKLevel,
   HSKSectionKey,
@@ -8,6 +9,7 @@ import type {
   WordBankOption,
 } from '../types';
 import {
+  CURATED_FILL_QUESTIONS,
   CURATED_LISTENING_DIALOGUES,
   CURATED_ORDER_QUESTIONS,
   CURATED_QA_MATCHING,
@@ -15,7 +17,8 @@ import {
 } from './examBank';
 import { CURATED_WORD_BANK_SETS } from './wordBankData';
 import { CURATED_PASSAGE_CLOZE, CURATED_READING_COMP } from './readingBank';
-import { gradeQuestion, shuffle } from '../lib/examGenerator';
+import { CURATED_ESSAYS, gradeEssayOffline } from './essayBank';
+import { getQuestionItemCount, gradeQuestion, shuffle } from '../lib/examGenerator';
 
 export interface CuratedPinyinWriteItem {
   level: HSKLevel;
@@ -26,8 +29,20 @@ export interface CuratedPinyinWriteItem {
   explanation: string;
 }
 
-/** 40 curated 看拼音写汉字 / 填空 items (10 per level for HSK 3, 4, 5, 6) */
+/** 50 curated 看拼音写汉字 / 填空 items (10 per level for HSK 2, 3, 4, 5, 6) */
 export const CURATED_PINYIN_WRITE: CuratedPinyinWriteItem[] = [
+  // HSK 2 (10)
+  { level: 2, sentence: '今天天气很___，我们去公园散步吧。', targetPinyin: 'qínglǎng', answer: '晴朗', vi: 'Hôm nay thời tiết rất quang đãng, chúng ta đi công viên dạo bộ nhé.', explanation: 'qínglǎng → 晴朗 (nắng đẹp, quang đãng).' },
+  { level: 2, sentence: '早上起床以后，我先去___。', targetPinyin: 'xǐshǒu', answer: '洗手', vi: 'Sau khi ngủ dậy buổi sáng, tôi đi rửa tay trước.', explanation: 'xǐshǒu → 洗手 (rửa tay).' },
+  { level: 2, sentence: '请问，从这里去___怎么走？', targetPinyin: 'jīchǎng', answer: '机场', vi: 'Xin hỏi, từ đây đi sân bay đi thế nào?', explanation: 'jīchǎng → 机场 (sân bay).' },
+  { level: 2, sentence: '这本书非常有___，你应该看看。', targetPinyin: 'yìsi', answer: '意思', vi: 'Cuốn sách này rất thú vị, bạn nên đọc thử.', explanation: 'yìsi → 意思 (thú vị, ý nghĩa).' },
+  { level: 2, sentence: '他每天晚上都___学习一个小时。', targetPinyin: 'rènzhēn', answer: '认真', vi: 'Mỗi tối anh ấy đều học tập chăm chỉ một tiếng.', explanation: 'rènzhēn → 认真 (nghiêm túc, chăm chỉ).' },
+  { level: 2, sentence: '别担心，明天我一定会___来。', targetPinyin: 'zhǔnshí', answer: '准时', vi: 'Đừng lo, ngày mai tôi nhất định đến đúng giờ.', explanation: 'zhǔnshí → 准时 (đúng giờ).' },
+  { level: 2, sentence: '我想在___买一件红色的衣服。', targetPinyin: 'shāngdiàn', answer: '商店', vi: 'Tôi muốn mua một chiếc áo màu đỏ ở cửa hàng.', explanation: 'shāngdiàn → 商店 (cửa hàng).' },
+  { level: 2, sentence: '弟弟___踢足球，每天下午都去操场。', targetPinyin: 'xǐhuan', answer: '喜欢', vi: 'Em trai thích đá bóng, chiều nào cũng ra sân tập.', explanation: 'xǐhuan → 喜欢 (thích).' },
+  { level: 2, sentence: '这道菜的味道很___，大家都爱吃。', targetPinyin: 'búcuò', answer: '不错', vi: 'Vị món này rất ngon, mọi người đều thích ăn.', explanation: 'búcuò → 不错 (khá tốt, ngon).' },
+  { level: 2, sentence: '快点儿吧，考试___就要开始了。', targetPinyin: 'mǎshàng', answer: '马上', vi: 'Nhanh lên nào, kỳ thi sắp bắt đầu rồi.', explanation: 'mǎshàng → 马上 (ngay lập tức, sắp).' },
+
   // HSK 3 (10)
   { level: 3, sentence: '只有每天坚持练习，口语才会___。', targetPinyin: 'jìnbù', answer: '进步', vi: 'Chỉ có kiên trì luyện tập mỗi ngày, khẩu ngữ mới tiến bộ.', explanation: 'jìnbù → 进步 (tiến bộ).' },
   { level: 3, sentence: '我对中国的传统___非常感兴趣。', targetPinyin: 'wénhuà', answer: '文化', vi: 'Tôi rất hứng thú với văn hóa truyền thống Trung Quốc.', explanation: 'wénhuà → 文化 (văn hóa).' },
@@ -86,39 +101,97 @@ export interface MockExamSetMeta {
   durationMin: number;
   maxScore: 200 | 300;
   passScore: 120 | 180;
+  totalQuestions: number;
+  showPinyin: boolean;
   sectionsSummary: string;
 }
 
-export function getLevelScale(level: HSKLevel): {
+export interface HSKLevelScale {
   maxScore: 200 | 300;
   passScore: 120 | 180;
   hasWriting: boolean;
+  showPinyin: boolean;
   durationMin: number;
+  totalQuestions: number;
+  targets: {
+    listening: number;
+    reading: number;
+    writing: number;
+  };
   sections: HSKSectionKey[];
-} {
-  const durations: Record<HSKLevel, number> = {
-    1: 25,
-    2: 30,
-    3: 35,
-    4: 40,
-    5: 45,
-    6: 45,
+}
+
+export function getLevelScale(level: HSKLevel): HSKLevelScale {
+  const table: Record<HSKLevel, HSKLevelScale> = {
+    1: {
+      maxScore: 200,
+      passScore: 120,
+      hasWriting: false,
+      showPinyin: true,
+      durationMin: 35,
+      totalQuestions: 40,
+      targets: { listening: 20, reading: 20, writing: 0 },
+      sections: ['listening', 'reading'],
+    },
+    2: {
+      maxScore: 300,
+      passScore: 180,
+      hasWriting: true,
+      showPinyin: false,
+      durationMin: 55,
+      totalQuestions: 60,
+      targets: { listening: 25, reading: 25, writing: 10 },
+      sections: ['listening', 'reading', 'writing'],
+    },
+    3: {
+      maxScore: 300,
+      passScore: 180,
+      hasWriting: true,
+      showPinyin: false,
+      durationMin: 80,
+      totalQuestions: 70,
+      targets: { listening: 30, reading: 30, writing: 10 },
+      sections: ['listening', 'reading', 'writing'],
+    },
+    4: {
+      maxScore: 300,
+      passScore: 180,
+      hasWriting: true,
+      showPinyin: false,
+      durationMin: 85,
+      totalQuestions: 70,
+      targets: { listening: 32, reading: 32, writing: 6 },
+      sections: ['listening', 'reading', 'writing'],
+    },
+    5: {
+      maxScore: 300,
+      passScore: 180,
+      hasWriting: true,
+      showPinyin: false,
+      durationMin: 105,
+      totalQuestions: 72,
+      targets: { listening: 35, reading: 35, writing: 2 },
+      sections: ['listening', 'reading', 'writing'],
+    },
+    6: {
+      maxScore: 300,
+      passScore: 180,
+      hasWriting: true,
+      showPinyin: false,
+      durationMin: 120,
+      totalQuestions: 82,
+      targets: { listening: 40, reading: 40, writing: 2 },
+      sections: ['listening', 'reading', 'writing'],
+    },
   };
-  const hasWriting = level >= 3;
-  return {
-    maxScore: hasWriting ? 300 : 200,
-    passScore: hasWriting ? 180 : 120,
-    hasWriting,
-    durationMin: durations[level],
-    sections: hasWriting ? ['listening', 'reading', 'writing'] : ['listening', 'reading'],
-  };
+  return table[level];
 }
 
 export function getMockExamSetsForLevel(level: HSKLevel): MockExamSetMeta[] {
   const scale = getLevelScale(level);
   const summary = scale.hasWriting
-    ? 'Phần I Nghe (100đ) · Phần II Đọc (100đ) · Phần III Viết (100đ)'
-    : 'Phần I Nghe (100đ) · Phần II Đọc (100đ)';
+    ? `Nghe ${scale.targets.listening} câu · Đọc ${scale.targets.reading} câu · Viết ${scale.targets.writing} câu (${scale.totalQuestions} câu)`
+    : `Nghe ${scale.targets.listening} câu · Đọc ${scale.targets.reading} câu (${scale.totalQuestions} câu · có Pinyin)`;
 
   return [
     {
@@ -126,10 +199,12 @@ export function getMockExamSetsForLevel(level: HSKLevel): MockExamSetMeta[] {
       level,
       setNumber: 1,
       title: `Đề thi chuẩn HSK ${level} — Đề số 1`,
-      subtitle: 'Bộ đề cố định A · Đầy đủ cấu trúc phần thi & thang điểm HSK',
+      subtitle: 'Bộ đề cố định A · Đúng số câu & thời lượng chuẩn HSK 3.0',
       durationMin: scale.durationMin,
       maxScore: scale.maxScore,
       passScore: scale.passScore,
+      totalQuestions: scale.totalQuestions,
+      showPinyin: scale.showPinyin,
       sectionsSummary: summary,
     },
     {
@@ -137,10 +212,12 @@ export function getMockExamSetsForLevel(level: HSKLevel): MockExamSetMeta[] {
       level,
       setNumber: 2,
       title: `Đề thi chuẩn HSK ${level} — Đề số 2`,
-      subtitle: 'Bộ đề cố định B · Ngữ liệu khác hoàn toàn Đề số 1',
+      subtitle: 'Bộ đề cố định B · Đổi bộ ngữ liệu khác hoàn toàn Đề số 1',
       durationMin: scale.durationMin,
       maxScore: scale.maxScore,
       passScore: scale.passScore,
+      totalQuestions: scale.totalQuestions,
+      showPinyin: scale.showPinyin,
       sectionsSummary: summary,
     },
   ];
@@ -196,27 +273,51 @@ export function buildStructuredMockExam(params: {
   vocab: VocabWord[];
 }): ExamQuestion[] {
   const { setId, level, vocab } = params;
+  const scale = getLevelScale(level);
   const isSet1 = setId.endsWith('-set1');
   const isSet2 = setId.endsWith('-set2');
   const isFixed = isSet1 || isSet2;
   const rng = isFixed ? createSeededRng(`hanngu:${setId}`) : Math.random;
-  const pickSlice = <T,>(arr: T[], startA: number, startB: number, count: number): T[] => {
-    if (!isFixed) return shuffle(arr).slice(0, count);
-    const start = isSet1 ? startA : startB;
-    return arr.slice(start, start + count);
+
+  const pickWrap = <T,>(arr: T[], startA: number, startB: number, count: number): T[] => {
+    if (arr.length === 0 || count <= 0) return [];
+    const pool = isFixed ? arr : shuffle(arr);
+    const start = isFixed ? (isSet1 ? startA : startB) : 0;
+    const out: T[] = [];
+    for (let i = 0; i < count; i += 1) {
+      out.push(pool[(start + i) % pool.length]);
+    }
+    return out;
   };
 
   const questions: ExamQuestion[] = [];
   let seq = 0;
   const id = (p: string) => `${setId}-${p}-${++seq}`;
 
-  const poolBase = vocab.slice(0, Math.min(vocab.length, 420));
-  const vocabPool = isFixed ? seededShuffle(poolBase, rng) : shuffle(poolBase);
+  // Use full level vocab (506..1123 words) so Set 1 & Set 2 have zero overlap
+  const vocabPool = isFixed ? seededShuffle(vocab, rng) : shuffle(vocab);
+  const usedVocabHanzi = new Set<string>();
+  let vocabCursor = isSet2 ? Math.min(80, Math.floor(vocabPool.length / 2)) : 0;
+
+  const nextVocab = (): VocabWord | null => {
+    if (vocabPool.length < 4) return null;
+    for (let tries = 0; tries < vocabPool.length; tries += 1) {
+      const candidate = vocabPool[(vocabCursor + tries) % vocabPool.length];
+      if (!usedVocabHanzi.has(candidate.hanzi)) {
+        vocabCursor = (vocabCursor + tries + 1) % vocabPool.length;
+        usedVocabHanzi.add(candidate.hanzi);
+        return candidate;
+      }
+    }
+    const fallback = vocabPool[vocabCursor % vocabPool.length];
+    vocabCursor = (vocabCursor + 1) % vocabPool.length;
+    return fallback;
+  };
 
   const pickVocabDistractors = (target: VocabWord): VocabWord[] => {
     const seen = new Set([target.hanzi]);
     const res: VocabWord[] = [];
-    for (let k = 0; k < vocabPool.length && res.length < 3; k += 1) {
+    for (let k = 0; k < vocabPool.length * 2 && res.length < 3; k += 1) {
       const c = vocabPool[Math.floor(rng() * vocabPool.length)];
       if (!seen.has(c.hanzi) && c.pinyin !== target.pinyin) {
         seen.add(c.hanzi);
@@ -227,14 +328,42 @@ export function buildStructuredMockExam(params: {
   };
 
   // ==================== PHẦN I — NGHE HIỂU (听力 · 100 điểm) ====================
+  const listenTarget = scale.targets.listening;
+  const tfListenCount = level <= 2 ? 5 : 6;
+  const dialListenCount = level <= 2 ? 5 : 6;
+
+  // Mục 1: Listening True/False
+  const tfAll = CURATED_TRUE_FALSE.filter((t) => t.level === level);
+  const chosenListenTf = pickWrap(tfAll, 0, Math.floor(tfAll.length / 2), tfListenCount);
+  chosenListenTf.forEach((tf) => {
+    questions.push({
+      id: id('l-tf'),
+      category: 'listening',
+      mcqVariant: 'true_false',
+      section: 'listening',
+      sectionPartLabel: 'Phần I · Mục 1: Nghe phán đoán Đúng / Sai',
+      level,
+      prompt: 'Nghe đoạn audio ngắn và cho biết nhận định sau Đúng hay Sai:',
+      audioText: tf.passage,
+      transcript: tf.passage,
+      claimText: tf.claim,
+      options: ['Đúng', 'Sai'],
+      answer: tf.isTrue ? 'Đúng' : 'Sai',
+      pinyin: tf.pinyin,
+      vi: tf.vi,
+      explanation: tf.explanation,
+    });
+  });
+
+  // Mục 2: Short Dialogue Listening
   const listenDials = CURATED_LISTENING_DIALOGUES.filter((d) => d.level === level);
-  const chosenDials = pickSlice(listenDials, 0, 3, 3);
+  const chosenDials = pickWrap(listenDials, 0, Math.floor(listenDials.length / 2), dialListenCount);
   chosenDials.forEach((d) => {
     questions.push({
       id: id('l-d'),
       category: 'listening',
       section: 'listening',
-      sectionPartLabel: 'Phần I · Mục 1: Nghe hội thoại & câu ngắn',
+      sectionPartLabel: 'Phần I · Mục 2: Nghe hội thoại & câu ngắn',
       level,
       prompt: d.question,
       audioText: d.audioText,
@@ -247,15 +376,17 @@ export function buildStructuredMockExam(params: {
     });
   });
 
-  const listenVocabStart = isSet2 ? 12 : 0;
-  for (let i = 0; i < 5 && listenVocabStart + i < vocabPool.length; i += 1) {
-    const target = vocabPool[listenVocabStart + i];
+  // Mục 3: HSK 3.0 Vocab Listening (fills exact remaining count)
+  const vocabListenCount = Math.max(0, listenTarget - chosenListenTf.length - chosenDials.length);
+  for (let i = 0; i < vocabListenCount; i += 1) {
+    const target = nextVocab();
+    if (!target) break;
     const distractors = pickVocabDistractors(target);
     questions.push({
       id: id('l-w'),
       category: 'listening',
       section: 'listening',
-      sectionPartLabel: 'Phần I · Mục 2: Nghe từ vựng chuẩn HSK',
+      sectionPartLabel: 'Phần I · Mục 3: Nghe từ vựng chuẩn HSK',
       level,
       prompt: 'Nghe phát âm và chọn nghĩa tiếng Việt đúng:',
       audioText: target.hanzi,
@@ -269,21 +400,29 @@ export function buildStructuredMockExam(params: {
   }
 
   // ==================== PHẦN II — ĐỌC HIỂU (阅读 · 100 điểm) ====================
+  const readingTarget = scale.targets.reading;
+  let readingCount = 0;
+  const pushReading = (q: ExamQuestion) => {
+    questions.push(q);
+    readingCount += getQuestionItemCount(q);
+  };
+
+  // Mục 1: Q&A Matching (4 items)
   const qaSets = CURATED_QA_MATCHING.filter((s) => s.level === level);
-  const qaSet = pickSlice(qaSets, 0, 1, 1)[0] ?? qaSets[0];
-  if (qaSet) {
+  const qaSet = pickWrap(qaSets, 0, 1, 1)[0];
+  if (qaSet && readingCount + qaSet.pairs.length <= readingTarget) {
     const pairs = qaSet.pairs.map((p, idx) => ({
       id: `p-${idx}`,
       left: p.left,
       leftPinyin: p.leftPinyin,
       right: p.right,
     }));
-    questions.push({
-      id: id('r-match'),
+    pushReading({
+      id: id('r-match-qa'),
       category: 'matching',
       matchingMode: 'qa',
       section: 'reading',
-      sectionPartLabel: 'Phần II · Mục 1: Ghép cặp câu phù hợp',
+      sectionPartLabel: 'Phần II · Mục 1: Ghép cặp câu hỏi – trả lời',
       level,
       prompt: qaSet.title,
       pairs,
@@ -293,30 +432,41 @@ export function buildStructuredMockExam(params: {
     });
   }
 
-  const tfList = CURATED_TRUE_FALSE.filter((t) => t.level === level);
-  const chosenTf = pickSlice(tfList, 0, 3, 3);
-  chosenTf.forEach((tf) => {
-    questions.push({
-      id: id('r-tf'),
-      category: 'mcq',
-      mcqVariant: 'true_false',
-      section: 'reading',
-      sectionPartLabel: 'Phần II · Mục 2: Phán đoán Đúng / Sai',
-      level,
-      prompt: tf.passage,
-      claimText: tf.claim,
-      options: ['Đúng', 'Sai'],
-      answer: tf.isTrue ? 'Đúng' : 'Sai',
-      pinyin: tf.pinyin,
-      vi: tf.vi,
-      explanation: tf.explanation,
-    });
-  });
+  // Mục 2: Vocab Matching (4 items, HSK 2–6)
+  if (level >= 2 && readingCount + 4 <= readingTarget) {
+    const chosenWords: VocabWord[] = [];
+    for (let k = 0; k < 4; k += 1) {
+      const w = nextVocab();
+      if (w) chosenWords.push(w);
+    }
+    if (chosenWords.length === 4) {
+      const pairs = chosenWords.map((w, idx) => ({
+        id: `v-${idx}`,
+        left: w.hanzi,
+        leftPinyin: w.pinyin,
+        right: shortMeaning(w.meaning),
+      }));
+      pushReading({
+        id: id('r-match-v'),
+        category: 'matching',
+        matchingMode: 'vocab',
+        section: 'reading',
+        sectionPartLabel: 'Phần II · Mục 2: Ghép từ vựng với nghĩa',
+        level,
+        prompt: `Ghép 4 từ vựng HSK ${level} với nghĩa tiếng Việt tương ứng:`,
+        pairs,
+        shuffledRight: seededShuffle(pairs.map((p) => p.right), rng),
+        answer: pairs.map((p) => p.right).join('|'),
+        explanation: pairs.map((p) => `${p.left} (${p.leftPinyin}) → ${p.right}`).join(' | '),
+      });
+    }
+  }
 
+  // Mục 3: Word Bank Cloze (4 items)
   const wbSets = CURATED_WORD_BANK_SETS.filter((w) => w.level === level);
-  const wbSet = pickSlice(wbSets, 0, 1, 1)[0] ?? wbSets[0];
-  if (wbSet) {
-    questions.push({
+  const wbSet = pickWrap(wbSets, 0, 1, 1)[0];
+  if (wbSet && readingCount + wbSet.items.length <= readingTarget) {
+    pushReading({
       id: id('r-wb'),
       category: 'word_bank',
       section: 'reading',
@@ -330,10 +480,11 @@ export function buildStructuredMockExam(params: {
     });
   }
 
+  // Mục 4: Passage Cloze (3–4 items)
   const pcSets = CURATED_PASSAGE_CLOZE.filter((p) => p.level === level);
-  const pcSet = pickSlice(pcSets, 0, 1, 1)[0] ?? pcSets[0];
-  if (pcSet) {
-    questions.push({
+  const pcSet = pickWrap(pcSets, 0, 1, 1)[0];
+  if (pcSet && readingCount + pcSet.answers.length <= readingTarget) {
+    pushReading({
       id: id('r-pc'),
       category: 'passage_cloze',
       section: 'reading',
@@ -351,10 +502,11 @@ export function buildStructuredMockExam(params: {
     });
   }
 
+  // Mục 5: Reading Comp (3 items)
   const rcSets = CURATED_READING_COMP.filter((r) => r.level === level);
-  const rcSet = pickSlice(rcSets, 0, 1, 1)[0] ?? rcSets[0];
-  if (rcSet) {
-    questions.push({
+  const rcSet = pickWrap(rcSets, 0, 1, 1)[0];
+  if (rcSet && readingCount + rcSet.subQuestions.length <= readingTarget) {
+    pushReading({
       id: id('r-rc'),
       category: 'reading_comp',
       section: 'reading',
@@ -374,10 +526,115 @@ export function buildStructuredMockExam(params: {
     });
   }
 
-  // ==================== PHẦN III — VIẾT (书写 · 100 điểm, HSK 3–6) ====================
-  if (level >= 3) {
+  // Mục 6: Reading True/False (take 2–3 that don't overlap Set 1/2 primary slice)
+  const tfReadCount = Math.min(3, Math.max(0, readingTarget - readingCount));
+  const chosenReadTf = pickWrap(tfAll, 3, 0, tfReadCount);
+  chosenReadTf.forEach((tf) => {
+    pushReading({
+      id: id('r-tf'),
+      category: 'mcq',
+      mcqVariant: 'true_false',
+      section: 'reading',
+      sectionPartLabel: 'Phần II · Mục 6: Phán đoán Đúng / Sai',
+      level,
+      prompt: tf.passage,
+      claimText: tf.claim,
+      options: ['Đúng', 'Sai'],
+      answer: tf.isTrue ? 'Đúng' : 'Sai',
+      pinyin: tf.pinyin,
+      vi: tf.vi,
+      explanation: tf.explanation,
+    });
+  });
+
+  // Mục 7: Curated Fill-in-the-blank (up to 4 or 5)
+  const fillAll = CURATED_FILL_QUESTIONS.filter((f) => f.level === level);
+  const fillDesired = level === 1 ? 2 : level === 2 ? 3 : 5;
+  const fillCount = Math.min(fillDesired, Math.max(0, readingTarget - readingCount));
+  const chosenFills = pickWrap(fillAll, 0, 5, fillCount);
+  chosenFills.forEach((f) => {
+    pushReading({
+      id: id('r-fill'),
+      category: 'fill',
+      section: 'reading',
+      sectionPartLabel: 'Phần II · Mục 7: Chọn từ điền vào câu',
+      level,
+      prompt: f.prompt,
+      options: seededShuffle(f.options, rng),
+      answer: f.answer,
+      pinyin: f.pinyin,
+      vi: f.vi,
+      explanation: f.explanation,
+    });
+  });
+
+  // Mục 8: HSK 3.0 Vocab MCQ top-up to hit EXACT readingTarget
+  const vocabMcqVariants = ['zh2vi', 'vi2zh', 'pinyin'] as const;
+  let mcqIdx = 0;
+  while (readingCount < readingTarget) {
+    const target = nextVocab();
+    if (!target) break;
+    const distractors = pickVocabDistractors(target);
+    const variant = vocabMcqVariants[mcqIdx % vocabMcqVariants.length];
+    mcqIdx += 1;
+
+    if (variant === 'zh2vi') {
+      pushReading({
+        id: id('r-z2v'),
+        category: 'mcq',
+        mcqVariant: 'zh2vi',
+        section: 'reading',
+        sectionPartLabel: 'Phần II · Mục 8: Trắc nghiệm từ vựng HSK',
+        level,
+        prompt: 'Chọn nghĩa tiếng Việt đúng của từ sau:',
+        subText: target.hanzi,
+        options: seededShuffle([target, ...distractors], rng).map((w) => shortMeaning(w.meaning)),
+        answer: shortMeaning(target.meaning),
+        pinyin: target.pinyin,
+        vi: target.meaning,
+        explanation: `"${target.hanzi}" (${target.pinyin}) có nghĩa là "${target.meaning}".`,
+      });
+    } else if (variant === 'vi2zh') {
+      pushReading({
+        id: id('r-v2z'),
+        category: 'mcq',
+        mcqVariant: 'vi2zh',
+        section: 'reading',
+        sectionPartLabel: 'Phần II · Mục 8: Trắc nghiệm từ vựng HSK',
+        level,
+        prompt: 'Chọn chữ Hán đúng tương ứng với nghĩa sau:',
+        subText: shortMeaning(target.meaning),
+        options: seededShuffle([target, ...distractors], rng).map((w) => w.hanzi),
+        answer: target.hanzi,
+        pinyin: target.pinyin,
+        vi: target.meaning,
+        explanation: `Đáp án đúng là "${target.hanzi}" (${target.pinyin}) — ${target.meaning}.`,
+      });
+    } else {
+      pushReading({
+        id: id('r-py'),
+        category: 'mcq',
+        mcqVariant: 'pinyin',
+        section: 'reading',
+        sectionPartLabel: 'Phần II · Mục 8: Trắc nghiệm từ vựng HSK',
+        level,
+        prompt: 'Chọn phiên âm Pinyin đúng của từ sau:',
+        subText: target.hanzi,
+        options: seededShuffle([target, ...distractors], rng).map((w) => w.pinyin),
+        answer: target.pinyin,
+        pinyin: target.pinyin,
+        vi: target.meaning,
+        explanation: `"${target.hanzi}" đọc là "${target.pinyin}" (${target.meaning}).`,
+      });
+    }
+  }
+
+  // ==================== PHẦN III — VIẾT (书写 · 100 điểm, HSK 2–6) ====================
+  if (level >= 2 && level <= 4) {
+    const orderCount = level === 4 ? 3 : 5;
+    const pwCount = level === 4 ? 3 : 5;
     const orders = CURATED_ORDER_QUESTIONS.filter((o) => o.level === level);
-    const chosenOrders = pickSlice(orders, 0, 5, 5);
+    const chosenOrders = pickWrap(orders, 0, orderCount, orderCount);
     chosenOrders.forEach((o) => {
       questions.push({
         id: id('w-ord'),
@@ -395,7 +652,7 @@ export function buildStructuredMockExam(params: {
     });
 
     const pws = CURATED_PINYIN_WRITE.filter((p) => p.level === level);
-    const chosenPws = pickSlice(pws, 0, 5, 5);
+    const chosenPws = pickWrap(pws, 0, pwCount, pwCount);
     chosenPws.forEach((pw) => {
       questions.push({
         id: id('w-pw'),
@@ -410,6 +667,43 @@ export function buildStructuredMockExam(params: {
         explanation: pw.explanation,
       });
     });
+  } else if (level >= 5) {
+    const levelEssays = CURATED_ESSAYS.filter((e) => e.level === level);
+    const targetSetNum: 1 | 2 = isSet2 ? 2 : isSet1 ? 1 : Math.random() < 0.5 ? 1 : 2;
+    const chosenEssays = levelEssays.filter((e) => e.setNumber === targetSetNum).slice(0, 2);
+    chosenEssays.forEach((e, idx) => {
+      questions.push({
+        id: id('w-essay'),
+        category: 'essay',
+        section: 'writing',
+        sectionPartLabel:
+          e.essayType === 'summary'
+            ? `Phần III · Bài ${idx + 1}: Tóm tắt bài đọc (缩写 · 50đ)`
+            : e.essayType === 'keywords'
+              ? `Phần III · Bài ${idx + 1}: Viết đoạn từ 5 từ khóa (50đ)`
+              : `Phần III · Bài ${idx + 1}: Viết bài theo chủ đề (50đ)`,
+        level,
+        prompt: e.prompt,
+        essayType: e.essayType,
+        requiredWords: e.requiredWords,
+        sourcePassageZh: e.sourcePassageZh,
+        minChars: e.minChars,
+        targetChars: e.targetChars,
+        sampleEssay: e.sampleEssay,
+        answer: e.sampleEssay,
+        vi: e.vi,
+        explanation: e.explanation,
+      });
+    });
+  }
+
+  // ==================== CONTINUOUS QUESTION NUMBERING (1..totalQuestions) ====================
+  let numCursor = 1;
+  for (const q of questions) {
+    const span = getQuestionItemCount(q);
+    q.startNumber = numCursor;
+    q.endNumber = numCursor + span - 1;
+    numCursor += span;
   }
 
   return questions;
@@ -430,7 +724,8 @@ export interface HSKScoringReport {
 export function computeHSKScores(
   level: HSKLevel,
   questions: ExamQuestion[],
-  answers: Record<string, QuestionAnswerState>
+  answers: Record<string, QuestionAnswerState>,
+  aiEssayOverrides?: Record<string, AIEssayFeedback>
 ): HSKScoringReport {
   const scale = getLevelScale(level);
   const sectionRaw: Record<HSKSectionKey, { correct: number; total: number }> = {
@@ -441,9 +736,18 @@ export function computeHSKScores(
 
   for (const q of questions) {
     const sec: HSKSectionKey = q.section ?? 'reading';
-    const g = gradeQuestion(q, answers[q.id]);
-    sectionRaw[sec].correct += g.correct;
-    sectionRaw[sec].total += g.total;
+    if (q.category === 'essay') {
+      const override = aiEssayOverrides?.[q.id];
+      const essayScore = override
+        ? Math.max(0, Math.min(50, Math.round(override.score50)))
+        : gradeEssayOffline(q, answers[q.id]?.single ?? '').score50;
+      sectionRaw[sec].correct += essayScore;
+      sectionRaw[sec].total += 50;
+    } else {
+      const g = gradeQuestion(q, answers[q.id]);
+      sectionRaw[sec].correct += g.correct;
+      sectionRaw[sec].total += g.total;
+    }
   }
 
   const to100 = (s: { correct: number; total: number }) =>
@@ -451,7 +755,11 @@ export function computeHSKScores(
 
   const listeningScore = to100(sectionRaw.listening);
   const readingScore = to100(sectionRaw.reading);
-  const writingScore = scale.hasWriting ? to100(sectionRaw.writing) : undefined;
+  const writingScore = scale.hasWriting
+    ? level >= 5
+      ? Math.max(0, Math.min(100, sectionRaw.writing.correct))
+      : to100(sectionRaw.writing)
+    : undefined;
 
   const sectionScores: HSKSectionScores = scale.hasWriting
     ? { listening: listeningScore, reading: readingScore, writing: writingScore }

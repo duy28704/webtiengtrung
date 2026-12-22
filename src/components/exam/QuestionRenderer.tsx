@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { CheckCircle2, Flag, Keyboard, MousePointerClick, RotateCcw, Volume2, XCircle } from 'lucide-react';
 import type { ExamQuestion, QuestionAnswerState } from '../../types';
 import { CATEGORY_META, normalizeChineseAnswer } from '../../lib/examGenerator';
+import { extractCJKChars } from '../../lib/vietnamese';
+import { gradeEssayOffline } from '../../data/essayBank';
 import { speakChinese } from '../../lib/speech';
 import { useAppStore } from '../../store/useAppStore';
 import { AudioButton } from '../AudioButton';
@@ -34,7 +36,7 @@ export function QuestionRenderer({
   onAudioPlayed,
 }: QuestionRendererProps) {
   const { progress } = useAppStore();
-  const effectivePinyin = mode === 'practice' && showPinyin;
+  const effectivePinyin = showPinyin;
   const [inputMode, setInputMode] = useState<'tap' | 'type'>('tap');
   const [activeBlankIdx, setActiveBlankIdx] = useState<number>(0);
   const [activeLeftId, setActiveLeftId] = useState<string | null>(null);
@@ -147,6 +149,13 @@ export function QuestionRenderer({
       <div className="flex flex-wrap items-start justify-between gap-2.5">
         <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
+            {q.startNumber !== undefined && (
+              <span className="rounded-full bg-cinnabar px-2.5 py-0.5 text-[11px] font-bold text-white">
+                {q.endNumber !== undefined && q.endNumber > q.startNumber
+                  ? `Câu ${q.startNumber}–${q.endNumber}`
+                  : `Câu ${q.startNumber}`}
+              </span>
+            )}
             <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
               {q.sectionPartLabel ?? CATEGORY_META[q.category].label}
             </span>
@@ -898,7 +907,18 @@ export function QuestionRenderer({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {q.claimText && q.mcqVariant === 'true_false' && (
+              <div className="rounded-xl bg-cinnabar-soft/60 border border-cinnabar/25 px-3.5 py-2.5 text-sm">
+                <span className="font-semibold text-cinnabar mr-1.5">Nhận định:</span>
+                <span className="font-hanzi text-base font-bold text-ink">{q.claimText}</span>
+              </div>
+            )}
+
+            <div
+              className={`grid gap-2.5 ${
+                q.mcqVariant === 'true_false' ? 'grid-cols-2' : 'grid-cols-1 sm:grid-cols-2'
+              }`}
+            >
               {q.options?.map((opt, idx) => {
                 const selected = answer?.single === opt;
                 const isAnswer = opt === q.answer;
@@ -918,7 +938,9 @@ export function QuestionRenderer({
                     onClick={() => setSingle(opt)}
                     className={`min-h-[48px] rounded-xl border px-4 py-3 text-left text-sm transition-colors cursor-pointer disabled:cursor-default ${cls}`}
                   >
-                    <span className="font-bold mr-2">{String.fromCharCode(65 + idx)}.</span>
+                    <span className="font-bold mr-2">
+                      {q.mcqVariant === 'true_false' ? (opt === 'Đúng' ? '✓' : '✗') : `${String.fromCharCode(65 + idx)}.`}
+                    </span>
                     <span className="font-hanzi-sans">{opt}</span>
                   </button>
                 );
@@ -966,6 +988,107 @@ export function QuestionRenderer({
           </div>
         </div>
       )}
+
+      {/* ==================== 10. ESSAY (HSK 5–6 WRITING) ==================== */}
+      {q.category === 'essay' && (() => {
+        const text = answer?.single ?? '';
+        const charCount = extractCJKChars(text).length;
+        const minChars = q.minChars ?? 60;
+        const targetChars = q.targetChars ?? 100;
+        const required = q.requiredWords ?? [];
+        const grade = checked ? gradeEssayOffline(q, text) : null;
+
+        return (
+          <div className="space-y-4">
+            {q.sourcePassageZh && (
+              <div className="rounded-2xl border border-line bg-paper p-4 sm:p-5 space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wider text-ink-muted">
+                  Bài đọc gốc (đọc kỹ rồi tóm tắt lại bằng lời của bạn)
+                </div>
+                <p className="font-hanzi text-base sm:text-lg leading-relaxed text-ink whitespace-pre-line">
+                  {q.sourcePassageZh}
+                </p>
+              </div>
+            )}
+
+            {required.length > 0 && (
+              <div className="rounded-2xl border border-line bg-paper p-3.5 space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  {q.essayType === 'keywords'
+                    ? '5 từ khóa bắt buộc (tự động đánh dấu khi bạn dùng)'
+                    : 'Từ khóa gợi ý nên có'}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {required.map((w) => {
+                    const hit = text.includes(w);
+                    return (
+                      <span
+                        key={w}
+                        className={`inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 font-hanzi text-sm sm:text-base font-bold transition-colors ${
+                          hit
+                            ? 'border-jade bg-jade-soft text-jade'
+                            : 'border-line bg-surface text-ink'
+                        }`}
+                      >
+                        {hit && <CheckCircle2 className="h-3.5 w-3.5" />}
+                        {w}
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {q.vi && (
+              <div className="rounded-xl bg-subtle/60 px-3.5 py-2.5 text-xs text-ink-secondary leading-relaxed">
+                <strong className="text-ink">Yêu cầu:</strong> {q.vi}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <label className="font-semibold text-ink-muted">
+                  Nhập bài viết bằng chữ Hán Giản thể:
+                </label>
+                <span
+                  className={`font-mono font-bold ${
+                    charCount >= minChars ? 'text-jade' : charCount > 0 ? 'text-amber' : 'text-ink-muted'
+                  }`}
+                >
+                  {charCount} / {minChars}–{targetChars} chữ Hán
+                </span>
+              </div>
+              <textarea
+                rows={7}
+                disabled={checked}
+                value={text}
+                onChange={(e) => setSingle(e.target.value)}
+                placeholder={
+                  q.essayType === 'summary'
+                    ? 'Dùng lời của bạn để tóm tắt ngắn gọn câu chuyện trên…'
+                    : 'Viết đoạn văn tiếng Trung Giản thể hoàn chỉnh tại đây…'
+                }
+                className="w-full rounded-2xl border border-line bg-paper p-4 font-hanzi text-base sm:text-lg leading-relaxed text-ink focus:outline-none focus:border-cinnabar disabled:opacity-75 resize-y"
+              />
+            </div>
+
+            {checked && grade && (
+              <div className="rounded-2xl border border-jade/35 bg-jade-soft/45 p-4 space-y-2 text-xs">
+                <div className="font-bold text-ink">
+                  Điểm tự động tham khảo: <span className="text-jade font-mono text-sm">{grade.score50}/50</span>
+                </div>
+                <div className="text-ink-secondary">{grade.feedback}</div>
+                {q.sampleEssay && (
+                  <div className="pt-2 border-t border-line space-y-1">
+                    <div className="font-bold text-ink">Bài văn mẫu tham khảo:</div>
+                    <p className="font-hanzi text-sm text-ink leading-relaxed">{q.sampleEssay}</p>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ==================== SHARED SINGLE-ITEM FEEDBACK ==================== */}
       {checked &&

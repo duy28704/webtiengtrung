@@ -46,6 +46,7 @@ const CATEGORY_ICONS: Record<ExerciseCategory, typeof ListChecks> = {
   reading_comp: BookOpenText,
   listening: Headphones,
   pinyin_write: PenLine,
+  essay: FileText,
 };
 
 function formatTimeAgo(ts: number): string {
