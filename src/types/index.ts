@@ -96,21 +96,92 @@ export interface SRSCardState {
   lastReview?: number;
 }
 
-export type ExamQuestionType = 'listening' | 'vocab' | 'fill' | 'order';
+export type ExerciseCategory =
+  | 'mcq'
+  | 'word_bank'
+  | 'fill'
+  | 'order'
+  | 'matching'
+  | 'passage_cloze'
+  | 'reading_comp'
+  | 'listening';
+
+export type MCQVariant = 'zh2vi' | 'vi2zh' | 'pinyin' | 'true_false';
+
+export interface WordBankOption {
+  key: string;
+  word: string;
+  pinyin: string;
+}
+
+export interface WordBankBlankItem {
+  id: string;
+  sentence: string;
+  pinyin: string;
+  vi: string;
+  answer: string;
+  explanation: string;
+}
+
+export interface PassageAnswerItem {
+  answer: string;
+  explanation: string;
+}
+
+export interface ReadingSubQuestion {
+  id: string;
+  question: string;
+  questionPinyin?: string;
+  options: string[];
+  answer: string;
+  explanation: string;
+}
+
+export interface MatchingPair {
+  id: string;
+  left: string;
+  leftPinyin?: string;
+  right: string;
+}
 
 export interface ExamQuestion {
   id: string;
-  type: ExamQuestionType;
+  category: ExerciseCategory;
   level: HSKLevel;
   prompt: string;
+  mcqVariant?: MCQVariant;
   audioText?: string;
+  transcript?: string;
   subText?: string;
+  claimText?: string;
   options?: string[];
   answer: string;
   words?: string[]; // for sentence-order
   pinyin?: string;
   vi?: string;
   explanation: string;
+  // Word Bank Cloze
+  wordBank?: WordBankOption[];
+  bankItems?: WordBankBlankItem[];
+  // Passage Cloze
+  passageTitle?: string;
+  passageSegments?: string[];
+  passagePinyin?: string;
+  passageVi?: string;
+  passageAnswers?: PassageAnswerItem[];
+  // Reading Comprehension
+  passageZh?: string;
+  subQuestions?: ReadingSubQuestion[];
+  // Matching
+  matchingMode?: 'vocab' | 'qa';
+  pairs?: MatchingPair[];
+  shuffledRight?: string[];
+}
+
+export interface QuestionAnswerState {
+  single?: string;
+  blanks?: Record<number, string>;
+  matches?: Record<string, string>;
 }
 
 export interface ExamResult {

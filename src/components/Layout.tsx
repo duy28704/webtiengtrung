@@ -34,7 +34,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'writing', label: 'Luyện viết chữ Hán', zh: '写字', icon: PenTool, group: 'Kỹ năng' },
   { id: 'pinyin', label: 'Pinyin & Nghe', zh: '听力', icon: Headphones, group: 'Kỹ năng' },
   { id: 'speaking', label: 'Luyện nói Micro', zh: '口语', icon: Mic, group: 'Kỹ năng' },
-  { id: 'exam', label: 'Thi thử HSK', zh: '模拟', icon: ClipboardCheck, group: 'Đánh giá' },
+  { id: 'exam', label: 'Bài tập & Thi thử', zh: '练习', icon: ClipboardCheck, group: 'Đánh giá' },
   { id: 'dictionary', label: 'Từ điển HSK 3.0', zh: '词典', icon: Search, group: 'Công cụ' },
   { id: 'ai', label: 'Trợ lý AI Gemini', zh: '助教', icon: Bot, group: 'Công cụ' },
   { id: 'settings', label: 'Cài đặt & Sao lưu', zh: '设置', icon: Settings, group: 'Hệ thống' },

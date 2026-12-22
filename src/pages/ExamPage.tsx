@@ -1,162 +1,114 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Award, CheckCircle2, Clock, Play, RotateCcw, XCircle } from 'lucide-react';
-import type { ExamQuestion, HSKLevel, VocabWord } from '../types';
-import { CURATED_FILL_QUESTIONS, CURATED_ORDER_QUESTIONS } from '../data/examBank';
+import {
+  Award,
+  BookOpenText,
+  CheckCircle2,
+  Clock,
+  Eye,
+  EyeOff,
+  FileText,
+  Headphones,
+  Layers,
+  Link2,
+  ListChecks,
+  PenLine,
+  Play,
+  RotateCcw,
+  Shuffle,
+  XCircle,
+} from 'lucide-react';
+import type { ExamQuestion, ExerciseCategory, HSKLevel, QuestionAnswerState } from '../types';
 import { loadLevelVocab } from '../lib/vocabLoader';
+import {
+  ALL_CATEGORIES,
+  CATEGORY_META,
+  generateExamQuestions,
+  gradeQuestion,
+} from '../lib/examGenerator';
 import { useAppStore } from '../store/useAppStore';
-import { AudioButton } from '../components/AudioButton';
 import { formatShortDate } from '../lib/vietnamese';
+import { QuestionRenderer } from '../components/exam/QuestionRenderer';
 
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function buildExamQuestions(level: HSKLevel, vocab: VocabWord[], totalCount: number): ExamQuestion[] {
-  const questions: ExamQuestion[] = [];
-  const pool = shuffle(vocab.slice(0, Math.min(vocab.length, 450)));
-
-  const listeningCount = Math.max(2, Math.round(totalCount * 0.25));
-  const vocabCount = Math.max(2, Math.round(totalCount * 0.25));
-  const fillCount = Math.max(2, Math.round(totalCount * 0.25));
-  const orderCount = Math.max(1, totalCount - listeningCount - vocabCount - fillCount);
-
-  let poolIdx = 0;
-  const pickDistractors = (target: VocabWord, n = 3): VocabWord[] => {
-    const seen = new Set([target.hanzi]);
-    const res: VocabWord[] = [];
-    for (let k = 0; k < pool.length && res.length < n; k += 1) {
-      const c = pool[Math.floor(Math.random() * pool.length)];
-      if (!seen.has(c.hanzi)) {
-        seen.add(c.hanzi);
-        res.push(c);
-      }
-    }
-    return res;
-  };
-
-  // Listening
-  for (let i = 0; i < listeningCount && poolIdx < pool.length; i += 1, poolIdx += 1) {
-    const target = pool[poolIdx];
-    const options = shuffle([target, ...pickDistractors(target)]).map((w) => w.meaning);
-    questions.push({
-      id: `l-${i}`,
-      type: 'listening',
-      level,
-      prompt: 'Nghe phát âm và chọn nghĩa tiếng Việt đúng:',
-      audioText: target.hanzi,
-      options,
-      answer: target.meaning,
-      pinyin: target.pinyin,
-      vi: `${target.hanzi} — ${target.meaning}`,
-      explanation: `Từ được đọc là "${target.hanzi}" (${target.pinyin}), nghĩa là "${target.meaning}".`,
-    });
-  }
-
-  // Vocab meaning
-  for (let i = 0; i < vocabCount && poolIdx < pool.length; i += 1, poolIdx += 1) {
-    const target = pool[poolIdx];
-    const options = shuffle([target, ...pickDistractors(target)]).map((w) => w.meaning);
-    questions.push({
-      id: `v-${i}`,
-      type: 'vocab',
-      level,
-      prompt: `Từ "${target.hanzi}" có nghĩa là gì?`,
-      subText: target.hanzi,
-      options,
-      answer: target.meaning,
-      pinyin: target.pinyin,
-      vi: target.meaning,
-      explanation: `"${target.hanzi}" đọc là "${target.pinyin}", nghĩa là "${target.meaning}".`,
-    });
-  }
-
-  // Fill in the blank (curated)
-  const fills = shuffle(CURATED_FILL_QUESTIONS.filter((q) => q.level === level)).slice(0, fillCount);
-  fills.forEach((q, i) => {
-    questions.push({
-      id: `f-${i}`,
-      type: 'fill',
-      level,
-      prompt: q.prompt,
-      options: shuffle(q.options),
-      answer: q.answer,
-      pinyin: q.pinyin,
-      vi: q.vi,
-      explanation: q.explanation,
-    });
-  });
-
-  // Sentence order (curated)
-  const orders = shuffle(CURATED_ORDER_QUESTIONS.filter((q) => q.level === level)).slice(0, orderCount);
-  orders.forEach((q, i) => {
-    questions.push({
-      id: `o-${i}`,
-      type: 'order',
-      level,
-      prompt: 'Sắp xếp các từ sau thành câu tiếng Trung hoàn chỉnh:',
-      words: shuffle(q.words),
-      answer: q.answer,
-      pinyin: q.pinyin,
-      vi: q.vi,
-      explanation: q.explanation,
-    });
-  });
-
-  return shuffle(questions);
-}
-
-const TYPE_LABELS = {
-  listening: 'Nghe hiểu',
-  vocab: 'Từ vựng',
-  fill: 'Điền từ',
-  order: 'Sắp xếp câu',
+const CATEGORY_ICONS: Record<ExerciseCategory, typeof ListChecks> = {
+  mcq: ListChecks,
+  fill: PenLine,
+  word_bank: Layers,
+  order: Shuffle,
+  matching: Link2,
+  passage_cloze: FileText,
+  reading_comp: BookOpenText,
+  listening: Headphones,
 };
 
 export function ExamPage() {
   const { selectedLevel, setSelectedLevel, progress, recordExamResult } = useAppStore();
   const [phase, setPhase] = useState<'setup' | 'running' | 'result'>('setup');
-  const [examMode, setExamMode] = useState<'practice' | 'mock'>('mock');
-  const [questionCount, setQuestionCount] = useState(10);
+  const [examMode, setExamMode] = useState<'practice' | 'mock'>('practice');
+  const [selectedCats, setSelectedCats] = useState<ExerciseCategory[]>(ALL_CATEGORIES);
+  const [questionCount, setQuestionCount] = useState(8);
   const [loading, setLoading] = useState(false);
 
   const [questions, setQuestions] = useState<ExamQuestion[]>([]);
   const [currentIdx, setCurrentIdx] = useState(0);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  // For sentence-ordering, track selected token indices per question
-  const [orderPicked, setOrderPicked] = useState<Record<string, number[]>>({});
+  const [answers, setAnswers] = useState<Record<string, QuestionAnswerState>>({});
+  const [checkedMap, setCheckedMap] = useState<Record<string, boolean>>({});
+  const [showPinyin, setShowPinyin] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
   const [durationSec, setDurationSec] = useState(0);
 
+  const toggleCategory = (cat: ExerciseCategory) => {
+    setSelectedCats((prev) => {
+      if (prev.includes(cat)) {
+        if (prev.length === 1) return prev; // Keep at least 1 selected
+        return prev.filter((c) => c !== cat);
+      }
+      return [...prev, cat];
+    });
+  };
+
+  const scoreTotals = useMemo(() => {
+    let correctPts = 0;
+    let totalPts = 0;
+    const byCat: Partial<Record<ExerciseCategory, { correct: number; total: number }>> = {};
+
+    for (const q of questions) {
+      const g = gradeQuestion(q, answers[q.id]);
+      correctPts += g.correct;
+      totalPts += g.total;
+      const prev = byCat[q.category] ?? { correct: 0, total: 0 };
+      byCat[q.category] = { correct: prev.correct + g.correct, total: prev.total + g.total };
+    }
+    const percent = totalPts > 0 ? Math.round((correctPts / totalPts) * 100) : 0;
+    return { correctPts, totalPts, percent, byCat };
+  }, [answers, questions]);
+
   const finishExam = useCallback(() => {
     const dur = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
     setDurationSec(dur);
-    let correct = 0;
+    let correctPts = 0;
+    let totalPts = 0;
     for (const q of questions) {
-      if ((answers[q.id] ?? '').replace(/\s+/g, '') === q.answer.replace(/\s+/g, '')) {
-        correct += 1;
-      }
+      const g = gradeQuestion(q, answers[q.id]);
+      correctPts += g.correct;
+      totalPts += g.total;
     }
-    const pct = questions.length > 0 ? Math.round((correct / questions.length) * 100) : 0;
+    const pct = totalPts > 0 ? Math.round((correctPts / totalPts) * 100) : 0;
     recordExamResult({
       id: `exam-${Date.now()}`,
       level: selectedLevel,
       mode: examMode,
-      total: questions.length,
-      correct,
+      total: totalPts,
+      correct: correctPts,
       scorePercent: pct,
       durationSec: dur,
       date: new Date().toISOString(),
     });
     setPhase('result');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [answers, examMode, questions, recordExamResult, selectedLevel, startedAt]);
 
-  // Countdown timer for mock mode
+  // Countdown timer in mock mode
   useEffect(() => {
     if (phase !== 'running' || examMode !== 'mock') return;
     if (secondsLeft <= 0) {
@@ -171,14 +123,29 @@ export function ExamPage() {
     setLoading(true);
     try {
       const vocab = await loadLevelVocab(selectedLevel);
-      const qs = buildExamQuestions(selectedLevel, vocab, questionCount);
+      const cats = examMode === 'mock' ? ALL_CATEGORIES : selectedCats;
+      const qs = generateExamQuestions({
+        level: selectedLevel,
+        categories: cats,
+        count: questionCount,
+        vocab,
+      });
       setQuestions(qs);
       setAnswers({});
-      setOrderPicked({});
+      setCheckedMap({});
       setCurrentIdx(0);
       setStartedAt(Date.now());
-      setSecondsLeft(questionCount * 45);
+      // Generous time based on sub-item count (45s/point, min 60s)
+      const totalSub = qs.reduce((s, q) => {
+        if (q.bankItems) return s + q.bankItems.length;
+        if (q.passageAnswers) return s + q.passageAnswers.length;
+        if (q.subQuestions) return s + q.subQuestions.length;
+        if (q.pairs) return s + q.pairs.length;
+        return s + 1;
+      }, 0);
+      setSecondsLeft(Math.max(90, totalSub * 40));
       setPhase('running');
+      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
     } finally {
       setLoading(false);
     }
@@ -190,37 +157,32 @@ export function ExamPage() {
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
 
-  const correctCount = useMemo(
-    () =>
-      questions.filter(
-        (q) => (answers[q.id] ?? '').replace(/\s+/g, '') === q.answer.replace(/\s+/g, '')
-      ).length,
-    [answers, questions]
-  );
-
   // ==================== SETUP ====================
   if (phase === 'setup') {
     return (
-      <div className="space-y-6 max-w-3xl mx-auto">
+      <div className="space-y-6 max-w-4xl mx-auto">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-ink">Luyện tập &amp; Thi thử HSK 3.0</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-ink">
+            Bài tập &amp; Thi thử HSK 3.0
+          </h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Đề thi tổng hợp 4 dạng bài: Nghe hiểu, Từ vựng, Điền từ vào chỗ trống và Sắp xếp câu chuẩn HSK 1–6.
+            Luyện sâu 8 dạng bài tập (Trắc nghiệm mở rộng, Điền từ đơn, Ngân hàng từ, Sắp xếp câu, Ghép cặp, Điền đoạn văn, Đọc hiểu &amp; Nghe hiểu) hoặc thi thử bấm giờ.
           </p>
         </div>
 
-        <div className="rounded-2xl border border-line bg-surface p-6 space-y-5">
+        <div className="rounded-2xl border border-line bg-surface p-4 sm:p-6 space-y-6">
+          {/* 1. Level */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
-              1. Chọn cấp độ HSK
+              1. Chọn cấp độ HSK 3.0
             </label>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+            <div className="flex overflow-x-auto no-scrollbar gap-2 pb-1 sm:grid sm:grid-cols-6 sm:overflow-visible sm:pb-0">
               {([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => (
                 <button
                   key={lv}
                   type="button"
                   onClick={() => setSelectedLevel(lv)}
-                  className={`rounded-xl py-2.5 text-sm font-bold border transition-colors cursor-pointer ${
+                  className={`shrink-0 min-w-[76px] rounded-xl py-2.5 px-3 text-sm font-bold border transition-colors cursor-pointer ${
                     selectedLevel === lv
                       ? 'border-cinnabar bg-cinnabar text-white'
                       : 'border-line bg-paper text-ink hover:bg-subtle'
@@ -232,57 +194,139 @@ export function ExamPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
-                2. Chế độ làm bài
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setExamMode('mock')}
-                  className={`rounded-xl border py-2.5 text-xs font-semibold cursor-pointer ${
-                    examMode === 'mock'
-                      ? 'border-indigo bg-indigo-soft text-indigo'
-                      : 'border-line bg-paper text-ink-secondary'
-                  }`}
-                >
-                  Thi thử (bấm giờ)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExamMode('practice')}
-                  className={`rounded-xl border py-2.5 text-xs font-semibold cursor-pointer ${
-                    examMode === 'practice'
-                      ? 'border-jade bg-jade-soft text-jade'
-                      : 'border-line bg-paper text-ink-secondary'
-                  }`}
-                >
-                  Luyện tập (tự do)
-                </button>
+          {/* 2. Mode */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
+              2. Chọn chế độ học
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setExamMode('practice')}
+                className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
+                  examMode === 'practice'
+                    ? 'border-jade bg-jade-soft/70'
+                    : 'border-line bg-paper hover:bg-subtle'
+                }`}
+              >
+                <div className={`text-sm font-bold ${examMode === 'practice' ? 'text-jade' : 'text-ink'}`}>
+                  Luyện tập theo dạng bài
+                </div>
+                <p className="mt-1 text-xs text-ink-secondary leading-relaxed">
+                  Tự chọn dạng bài muốn luyện, có nút <strong>Kiểm tra ngay</strong>, giải thích chi tiết, bật/tắt Pinyin và nghe đoạn văn.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExamMode('mock')}
+                className={`text-left rounded-2xl border p-4 transition-colors cursor-pointer ${
+                  examMode === 'mock'
+                    ? 'border-indigo bg-indigo-soft/70'
+                    : 'border-line bg-paper hover:bg-subtle'
+                }`}
+              >
+                <div className={`text-sm font-bold ${examMode === 'mock' ? 'text-indigo' : 'text-ink'}`}>
+                  Thi thử HSK (Bấm giờ)
+                </div>
+                <p className="mt-1 text-xs text-ink-secondary leading-relaxed">
+                  Trộn đầy đủ cả 8 dạng bài, đếm ngược thời gian, <strong>ẩn Pinyin &amp; đáp án</strong> cho tới khi nộp bài.
+                </p>
+              </button>
+            </div>
+          </div>
+
+          {/* 3. Category picker (Practice mode) */}
+          {examMode === 'practice' && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                  3. Chọn dạng bài tập ({selectedCats.length}/8)
+                </label>
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCats(ALL_CATEGORIES)}
+                    className="rounded-md bg-subtle px-2 py-1 font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    Tất cả
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedCats(['fill', 'word_bank', 'passage_cloze', 'reading_comp'])
+                    }
+                    className="rounded-md bg-subtle px-2 py-1 font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    Đọc &amp; Điền từ
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCats(['mcq', 'order', 'matching', 'listening'])}
+                    className="rounded-md bg-subtle px-2 py-1 font-semibold text-ink-secondary hover:text-ink cursor-pointer"
+                  >
+                    Trắc nghiệm &amp; Nghe
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                {ALL_CATEGORIES.map((cat) => {
+                  const Icon = CATEGORY_ICONS[cat];
+                  const active = selectedCats.includes(cat);
+                  const meta = CATEGORY_META[cat];
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleCategory(cat)}
+                      className={`text-left rounded-xl border p-3 transition-colors cursor-pointer ${
+                        active
+                          ? 'border-cinnabar bg-cinnabar-soft/55'
+                          : 'border-line bg-paper hover:bg-subtle opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Icon className={`h-4 w-4 ${active ? 'text-cinnabar' : 'text-ink-muted'}`} />
+                        <span
+                          className={`h-4 w-4 rounded-full border flex items-center justify-center text-[10px] font-bold ${
+                            active
+                              ? 'border-cinnabar bg-cinnabar text-white'
+                              : 'border-line bg-surface'
+                          }`}
+                        >
+                          {active ? '✓' : ''}
+                        </span>
+                      </div>
+                      <div className="mt-2 text-xs font-bold text-ink">{meta.shortLabel}</div>
+                      <div className="mt-0.5 text-[11px] text-ink-muted leading-snug">{meta.desc}</div>
+                    </button>
+                  );
+                })}
               </div>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
-                3. Số lượng câu hỏi
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                {[10, 20, 30].map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setQuestionCount(c)}
-                    className={`rounded-xl border py-2.5 text-xs font-bold cursor-pointer ${
-                      questionCount === c
-                        ? 'border-cinnabar bg-cinnabar-soft text-cinnabar'
-                        : 'border-line bg-paper text-ink-secondary'
-                    }`}
-                  >
-                    {c} câu
-                  </button>
-                ))}
-              </div>
+          {/* 4. Count */}
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider text-ink-muted mb-2">
+              {examMode === 'practice' ? '4.' : '3.'} Số lượng bài tập
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+              {[5, 8, 12, 20].map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  onClick={() => setQuestionCount(c)}
+                  className={`rounded-xl border py-2.5 text-xs font-bold cursor-pointer ${
+                    questionCount === c
+                      ? 'border-cinnabar bg-cinnabar-soft text-cinnabar'
+                      : 'border-line bg-paper text-ink-secondary'
+                  }`}
+                >
+                  {c} bài
+                </button>
+              ))}
             </div>
           </div>
 
@@ -293,14 +337,16 @@ export function ExamPage() {
             className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-cinnabar py-3.5 text-sm font-bold text-white hover:bg-cinnabar-hover transition-colors cursor-pointer disabled:opacity-50"
           >
             <Play className="h-4 w-4" />
-            {loading ? 'Đang tạo đề thi…' : `Bắt đầu ${examMode === 'mock' ? 'thi thử' : 'luyện tập'} HSK ${selectedLevel}`}
+            {loading
+              ? 'Đang tạo bộ bài tập…'
+              : `Bắt đầu ${examMode === 'mock' ? 'thi thử' : 'luyện tập'} HSK ${selectedLevel}`}
           </button>
         </div>
 
         {/* History */}
         {progress.examHistory.length > 0 && (
           <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
-            <h2 className="text-sm font-bold text-ink">Lịch sử làm bài</h2>
+            <h2 className="text-sm font-bold text-ink">Lịch sử làm bài gần đây</h2>
             <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
               {progress.examHistory.slice(0, 10).map((item) => (
                 <div
@@ -316,11 +362,14 @@ export function ExamPage() {
                   </div>
                   <div className="flex items-center gap-3">
                     <span className="text-ink-muted">
-                      {item.correct}/{item.total} câu ({Math.floor(item.durationSec / 60)}p{item.durationSec % 60}s)
+                      {item.correct}/{item.total} ý ({Math.floor(item.durationSec / 60)}p
+                      {item.durationSec % 60}s)
                     </span>
                     <span
                       className={`rounded-full px-2.5 py-0.5 font-bold ${
-                        item.scorePercent >= 60 ? 'bg-jade-soft text-jade' : 'bg-cinnabar-soft text-cinnabar'
+                        item.scorePercent >= 60
+                          ? 'bg-jade-soft text-jade'
+                          : 'bg-cinnabar-soft text-cinnabar'
                       }`}
                     >
                       {item.scorePercent}%
@@ -337,11 +386,10 @@ export function ExamPage() {
 
   // ==================== RESULT ====================
   if (phase === 'result') {
-    const pct = questions.length > 0 ? Math.round((correctCount / questions.length) * 100) : 0;
-    const pass = pct >= 60;
+    const pass = scoreTotals.percent >= 60;
     return (
-      <div className="space-y-6 max-w-3xl mx-auto">
-        <div className="rounded-3xl border border-line bg-surface p-8 text-center space-y-4">
+      <div className="space-y-6 max-w-4xl mx-auto">
+        <div className="rounded-3xl border border-line bg-surface p-6 sm:p-8 text-center space-y-4">
           <div
             className={`mx-auto flex h-16 w-16 items-center justify-center rounded-full ${
               pass ? 'bg-jade-soft text-jade' : 'bg-cinnabar-soft text-cinnabar'
@@ -350,13 +398,14 @@ export function ExamPage() {
             <Award className="h-9 w-9" />
           </div>
           <h2 className="text-2xl font-bold text-ink">
-            {pass ? 'Chúc mừng! Bạn đã đạt yêu cầu' : 'Cần ôn tập thêm một chút nữa!'}
+            {pass ? 'Xuất sắc! Bạn đã vượt mốc đạt' : 'Cần ôn tập thêm một chút nữa!'}
           </h2>
-          <div className="text-4xl font-bold text-ink">
-            <span className={pass ? 'text-jade' : 'text-cinnabar'}>{pct}%</span>
+          <div className="text-4xl font-bold">
+            <span className={pass ? 'text-jade' : 'text-cinnabar'}>{scoreTotals.percent}%</span>
           </div>
           <p className="text-sm text-ink-secondary">
-            Trả lời đúng <strong>{correctCount}/{questions.length}</strong> câu · Thời gian: {Math.floor(durationSec / 60)} phút {durationSec % 60} giây
+            Đúng <strong>{scoreTotals.correctPts}/{scoreTotals.totalPts}</strong> ý · Thời gian:{' '}
+            {Math.floor(durationSec / 60)} phút {durationSec % 60} giây
           </p>
           <div className="flex flex-wrap justify-center gap-2.5 pt-2">
             <button
@@ -364,54 +413,76 @@ export function ExamPage() {
               onClick={() => void startExam()}
               className="inline-flex items-center gap-2 rounded-xl bg-cinnabar px-5 py-2.5 text-sm font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
             >
-              <RotateCcw className="h-4 w-4" /> Làm đề mới
+              <RotateCcw className="h-4 w-4" /> Làm bộ mới
             </button>
             <button
               type="button"
               onClick={() => setPhase('setup')}
               className="inline-flex items-center gap-2 rounded-xl border border-line bg-paper px-5 py-2.5 text-sm font-semibold text-ink hover:bg-subtle cursor-pointer"
             >
-              Chọn cấp độ khác
+              Đổi cấp độ / dạng bài
             </button>
           </div>
         </div>
 
-        {/* Review list */}
+        {/* Category breakdown */}
+        <div className="rounded-2xl border border-line bg-surface p-5 space-y-3">
+          <h3 className="text-sm font-bold text-ink">Thống kê theo từng dạng bài</h3>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {(Object.entries(scoreTotals.byCat) as [ExerciseCategory, { correct: number; total: number }][]).map(
+              ([cat, stat]) => {
+                const pct = stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0;
+                return (
+                  <div key={cat} className="rounded-xl bg-paper border border-line p-3 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-semibold text-ink">{CATEGORY_META[cat].shortLabel}</span>
+                      <span className={pct >= 60 ? 'font-bold text-jade' : 'font-bold text-cinnabar'}>
+                        {stat.correct}/{stat.total} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-subtle overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${pct >= 60 ? 'bg-jade' : 'bg-cinnabar'}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              }
+            )}
+          </div>
+        </div>
+
+        {/* Detailed review */}
         <div className="space-y-3">
-          <h3 className="text-base font-bold text-ink">Chi tiết đáp án &amp; Giải thích</h3>
-          {questions.map((q, i) => {
-            const userAns = answers[q.id] ?? '';
-            const ok = userAns.replace(/\s+/g, '') === q.answer.replace(/\s+/g, '');
+          <h3 className="text-base font-bold text-ink">Xem lại đáp án &amp; Giải thích</h3>
+          {questions.map((q, idx) => {
+            const g = gradeQuestion(q, answers[q.id]);
             return (
               <div key={q.id} className="rounded-2xl border border-line bg-surface p-4 space-y-2">
                 <div className="flex items-start justify-between gap-3">
                   <div className="text-sm font-bold text-ink">
                     <span className="mr-2 rounded bg-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
-                      {TYPE_LABELS[q.type]}
+                      {CATEGORY_META[q.category].shortLabel}
                     </span>
-                    Câu {i + 1}: <span className="font-hanzi-sans">{q.prompt}</span>
-                    {q.subText && <span className="ml-2 font-hanzi text-base text-cinnabar">{q.subText}</span>}
+                    Bài {idx + 1}: <span className="font-hanzi-sans">{q.passageTitle ?? q.prompt}</span>
                   </div>
-                  {ok ? (
-                    <CheckCircle2 className="h-5 w-5 text-jade shrink-0" />
-                  ) : (
-                    <XCircle className="h-5 w-5 text-cinnabar shrink-0" />
-                  )}
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold shrink-0 ${
+                      g.isFullyCorrect
+                        ? 'bg-jade-soft text-jade'
+                        : 'bg-cinnabar-soft text-cinnabar'
+                    }`}
+                  >
+                    {g.isFullyCorrect ? (
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <XCircle className="h-3.5 w-3.5" />
+                    )}
+                    {g.correct}/{g.total}
+                  </span>
                 </div>
-                <div className="text-xs space-y-1">
-                  <div>
-                    Bạn chọn:{' '}
-                    <strong className={ok ? 'text-jade' : 'text-cinnabar'}>
-                      {userAns || '(bỏ trống)'}
-                    </strong>
-                  </div>
-                  {!ok && (
-                    <div>
-                      Đáp án đúng: <strong className="text-jade font-hanzi-sans">{q.answer}</strong>
-                    </div>
-                  )}
-                  <div className="text-ink-secondary pt-1">{q.explanation}</div>
-                </div>
+                <div className="text-xs text-ink-secondary leading-relaxed">{q.explanation}</div>
               </div>
             );
           })}
@@ -422,34 +493,40 @@ export function ExamPage() {
 
   // ==================== RUNNING ====================
   const q = questions[currentIdx];
-  const currentAnswer = answers[q.id] ?? '';
-  const pickedIndices = orderPicked[q.id] ?? [];
-
-  const toggleOrderToken = (tokIdx: number) => {
-    if (!q.words) return;
-    const exists = pickedIndices.includes(tokIdx);
-    const next = exists ? pickedIndices.filter((x) => x !== tokIdx) : [...pickedIndices, tokIdx];
-    setOrderPicked((prev) => ({ ...prev, [q.id]: next }));
-    const sentence = next.map((i) => q.words![i]).join('');
-    setAnswers((prev) => ({ ...prev, [q.id]: sentence }));
-  };
+  const isChecked = Boolean(checkedMap[q.id]);
+  const currentGrade = gradeQuestion(q, answers[q.id]);
 
   return (
-    <div className="space-y-5 max-w-3xl mx-auto">
-      {/* Top Bar */}
-      <div className="sticky top-[60px] lg:top-0 z-10 flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-line bg-surface/95 backdrop-blur px-4 sm:px-5 py-3 shadow-xs">
-        <div className="flex items-center gap-3">
+    <div className="space-y-4 sm:space-y-5 max-w-4xl mx-auto">
+      {/* Sticky Top Bar */}
+      <div className="sticky top-[60px] lg:top-0 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface/95 backdrop-blur px-3.5 sm:px-5 py-2.5 shadow-xs">
+        <div className="flex items-center gap-2.5">
           <span className="rounded-lg bg-cinnabar-soft px-2.5 py-1 text-xs font-bold text-cinnabar">
             HSK {selectedLevel}
           </span>
           <span className="text-xs font-semibold text-ink">
-            Câu {currentIdx + 1} / {questions.length}
+            Bài {currentIdx + 1}/{questions.length}
           </span>
         </div>
-        <div className="flex items-center gap-3">
+
+        <div className="flex items-center gap-2">
+          {examMode === 'practice' && (
+            <button
+              type="button"
+              onClick={() => setShowPinyin((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                showPinyin
+                  ? 'border-cinnabar/40 bg-cinnabar-soft text-cinnabar'
+                  : 'border-line bg-paper text-ink-secondary'
+              }`}
+            >
+              {showPinyin ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+              Pinyin
+            </button>
+          )}
           {examMode === 'mock' && (
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-mono font-bold ${
+              className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-mono font-bold ${
                 secondsLeft < 60 ? 'bg-cinnabar-soft text-cinnabar' : 'bg-subtle text-ink'
               }`}
             >
@@ -470,20 +547,24 @@ export function ExamPage() {
       {/* Question Navigator Dots */}
       <div className="flex overflow-x-auto no-scrollbar gap-1.5 pb-1 sm:flex-wrap sm:overflow-visible sm:pb-0">
         {questions.map((item, i) => {
-          const hasAns = Boolean(answers[item.id]);
+          const g = gradeQuestion(item, answers[item.id]);
+          const itemChecked = Boolean(checkedMap[item.id]);
           const active = i === currentIdx;
+          let cls = 'bg-surface border border-line text-ink-muted hover:text-ink';
+          if (active) cls = 'bg-cinnabar text-white';
+          else if (itemChecked) {
+            cls = g.isFullyCorrect
+              ? 'bg-jade-soft text-jade border border-jade/40'
+              : 'bg-cinnabar-soft text-cinnabar border border-cinnabar/40';
+          } else if (g.isAnswered) {
+            cls = 'bg-indigo-soft text-indigo border border-indigo/30';
+          }
           return (
             <button
               key={item.id}
               type="button"
               onClick={() => setCurrentIdx(i)}
-              className={`shrink-0 h-9 w-9 sm:h-8 sm:w-8 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-cinnabar text-white'
-                  : hasAns
-                    ? 'bg-jade-soft text-jade border border-jade/30'
-                    : 'bg-surface border border-line text-ink-muted hover:text-ink'
-              }`}
+              className={`shrink-0 h-9 w-9 sm:h-8 sm:w-8 rounded-lg text-xs font-bold transition-colors cursor-pointer ${cls}`}
             >
               {i + 1}
             </button>
@@ -491,115 +572,52 @@ export function ExamPage() {
         })}
       </div>
 
-      {/* Question Card */}
-      <div className="rounded-2xl border border-line bg-surface p-6 space-y-5">
-        <div className="space-y-2">
-          <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
-            {TYPE_LABELS[q.type]}
-          </span>
-          <h2 className="text-lg font-bold text-ink leading-relaxed font-hanzi-sans">{q.prompt}</h2>
-        </div>
+      {/* Question Renderer */}
+      <QuestionRenderer
+        question={q}
+        answer={answers[q.id]}
+        onChange={(next) => setAnswers((prev) => ({ ...prev, [q.id]: next }))}
+        mode={examMode}
+        checked={isChecked}
+        showPinyin={showPinyin}
+      />
 
-        {q.type === 'listening' && q.audioText && (
-          <div className="flex items-center justify-center py-4">
-            <AudioButton text={q.audioText} label="Bấm để nghe phát âm" size="lg" variant="solid" />
-          </div>
-        )}
+      {/* Bottom Action Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+        <button
+          type="button"
+          disabled={currentIdx === 0}
+          onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
+          className="rounded-xl bg-subtle px-4 py-2.5 text-xs font-semibold text-ink disabled:opacity-40 cursor-pointer"
+        >
+          ← Bài trước
+        </button>
 
-        {q.type === 'vocab' && q.subText && (
-          <div className="text-center py-4">
-            <span className="font-hanzi text-5xl font-bold text-ink">{q.subText}</span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 ml-auto">
+          {examMode === 'practice' && !isChecked && (
+            <button
+              type="button"
+              disabled={!currentGrade.isAnswered}
+              onClick={() => setCheckedMap((prev) => ({ ...prev, [q.id]: true }))}
+              className="rounded-xl bg-indigo px-4 py-2.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-40 cursor-pointer"
+            >
+              Kiểm tra câu này
+            </button>
+          )}
 
-        {q.type === 'order' && q.words ? (
-          <div className="space-y-4">
-            {/* Answer drop zone */}
-            <div className="min-h-[60px] rounded-xl border-2 border-dashed border-line bg-paper p-3 flex flex-wrap items-center gap-2">
-              {pickedIndices.length === 0 ? (
-                <span className="text-xs text-ink-muted">Bấm vào các thẻ từ bên dưới theo đúng thứ tự…</span>
-              ) : (
-                pickedIndices.map((ti) => (
-                  <button
-                    key={ti}
-                    type="button"
-                    onClick={() => toggleOrderToken(ti)}
-                    className="rounded-xl bg-cinnabar text-white px-3.5 py-2 font-hanzi text-lg font-semibold cursor-pointer"
-                  >
-                    {q.words![ti]}
-                  </button>
-                ))
-              )}
-            </div>
-
-            {/* Token pool */}
-            <div className="flex flex-wrap gap-2">
-              {q.words.map((word, ti) => {
-                const used = pickedIndices.includes(ti);
-                return (
-                  <button
-                    key={`${word}-${ti}`}
-                    type="button"
-                    disabled={used}
-                    onClick={() => toggleOrderToken(ti)}
-                    className={`min-h-[42px] rounded-xl border px-3.5 sm:px-4 py-2 font-hanzi text-base sm:text-lg font-semibold transition-colors cursor-pointer ${
-                      used
-                        ? 'border-line bg-subtle text-ink-muted opacity-35 cursor-default'
-                        : 'border-line bg-surface text-ink hover:border-cinnabar hover:bg-cinnabar-soft'
-                    }`}
-                  >
-                    {word}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="text-xs text-ink-muted">Nghĩa gợi ý: {q.vi}</div>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {q.options?.map((opt, idx) => {
-              const selected = currentAnswer === opt;
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setAnswers((prev) => ({ ...prev, [q.id]: opt }))}
-                  className={`rounded-xl border px-4 py-3 text-left text-sm transition-colors cursor-pointer ${
-                    selected
-                      ? 'border-cinnabar bg-cinnabar-soft text-cinnabar font-semibold'
-                      : 'border-line bg-paper text-ink hover:bg-subtle'
-                  }`}
-                >
-                  <span className="font-bold mr-2">{String.fromCharCode(65 + idx)}.</span>
-                  <span className="font-hanzi-sans">{opt}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        <div className="flex items-center justify-between pt-4 border-t border-line">
-          <button
-            type="button"
-            disabled={currentIdx === 0}
-            onClick={() => setCurrentIdx((i) => Math.max(0, i - 1))}
-            className="rounded-xl bg-subtle px-4 py-2 text-xs font-semibold text-ink disabled:opacity-40 cursor-pointer"
-          >
-            ← Câu trước
-          </button>
           {currentIdx + 1 < questions.length ? (
             <button
               type="button"
               onClick={() => setCurrentIdx((i) => i + 1)}
-              className="rounded-xl bg-cinnabar px-5 py-2 text-xs font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
+              className="rounded-xl bg-cinnabar px-5 py-2.5 text-xs font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
             >
-              Câu tiếp →
+              Bài tiếp →
             </button>
           ) : (
             <button
               type="button"
               onClick={finishExam}
-              className="rounded-xl bg-jade px-5 py-2 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
+              className="rounded-xl bg-jade px-5 py-2.5 text-xs font-semibold text-white hover:opacity-90 cursor-pointer"
             >
               Hoàn tất &amp; Nộp bài
             </button>
