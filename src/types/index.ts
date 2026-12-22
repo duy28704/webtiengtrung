@@ -7,7 +7,8 @@ export type NavRoute =
   | 'writing'
   | 'pinyin'
   | 'speaking'
-  | 'exam'
+  | 'practice'
+  | 'mock_exam'
   | 'dictionary'
   | 'ai'
   | 'settings';
@@ -104,7 +105,16 @@ export type ExerciseCategory =
   | 'matching'
   | 'passage_cloze'
   | 'reading_comp'
-  | 'listening';
+  | 'listening'
+  | 'pinyin_write';
+
+export type HSKSectionKey = 'listening' | 'reading' | 'writing';
+
+export interface HSKSectionScores {
+  listening: number;
+  reading: number;
+  writing?: number;
+}
 
 export type MCQVariant = 'zh2vi' | 'vi2zh' | 'pinyin' | 'true_false';
 
@@ -149,6 +159,9 @@ export interface ExamQuestion {
   category: ExerciseCategory;
   level: HSKLevel;
   prompt: string;
+  section?: HSKSectionKey;
+  sectionPartLabel?: string;
+  targetPinyin?: string; // for pinyin_write (always shown even in mock exam)
   mcqVariant?: MCQVariant;
   audioText?: string;
   transcript?: string;
@@ -193,6 +206,50 @@ export interface ExamResult {
   scorePercent: number;
   durationSec: number;
   date: string; // ISO
+  examSetId?: string;
+  examTitle?: string;
+  hskScore?: number;
+  hskMaxScore?: 200 | 300;
+  passed?: boolean;
+  sectionScores?: HSKSectionScores;
+}
+
+export interface PracticeDraft {
+  id: string;
+  level: HSKLevel;
+  categories: ExerciseCategory[];
+  questions: ExamQuestion[];
+  answers: Record<string, QuestionAnswerState>;
+  checkedMap: Record<string, boolean>;
+  flaggedIds: string[];
+  currentIdx: number;
+  showPinyin: boolean;
+  updatedAt: number;
+}
+
+export interface MockExamDraft {
+  examSetId: string;
+  examTitle: string;
+  level: HSKLevel;
+  maxScore: 200 | 300;
+  passScore: 120 | 180;
+  totalDurationSec: number;
+  secondsLeft: number;
+  limitListening: boolean;
+  playCounts: Record<string, number>;
+  questions: ExamQuestion[];
+  answers: Record<string, QuestionAnswerState>;
+  flaggedIds: string[];
+  currentIdx: number;
+  updatedAt: number;
+}
+
+export interface LessonDraft {
+  lessonId: string;
+  level: HSKLevel;
+  tab: 'vocab' | 'grammar' | 'dialogue' | 'quiz';
+  quizAnswers: Record<number, number>;
+  updatedAt: number;
 }
 
 export interface SpeakingPrompt {
@@ -234,6 +291,11 @@ export interface UserProgress {
   srsCards: Record<string, SRSCardState>;
   completedLessons: string[];
   examHistory: ExamResult[];
+  practiceDraft: PracticeDraft | null;
+  mockExamDrafts: Record<string, MockExamDraft>;
+  lessonDraft: LessonDraft | null;
+  bookmarkedLessons: string[];
+  bookmarkedExams: string[];
   streak: {
     current: number;
     best: number;

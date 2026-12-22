@@ -6,7 +6,8 @@ import { FlashcardPage } from './pages/FlashcardPage';
 import { WritingPage } from './pages/WritingPage';
 import { PinyinListeningPage } from './pages/PinyinListeningPage';
 import { SpeakingPage } from './pages/SpeakingPage';
-import { ExamPage } from './pages/ExamPage';
+import { PracticePage } from './pages/PracticePage';
+import { MockExamPage } from './pages/MockExamPage';
 import { DictionaryPage } from './pages/DictionaryPage';
 import { AITutorPage } from './pages/AITutorPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -28,8 +29,10 @@ export default function App() {
         return <PinyinListeningPage />;
       case 'speaking':
         return <SpeakingPage />;
-      case 'exam':
-        return <ExamPage />;
+      case 'practice':
+        return <PracticePage />;
+      case 'mock_exam':
+        return <MockExamPage />;
       case 'dictionary':
         return <DictionaryPage />;
       case 'ai':

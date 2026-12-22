@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   BookOpen,
   Bot,
+  ChevronDown,
   ClipboardCheck,
   Flame,
   Headphones,
@@ -10,6 +11,7 @@ import {
   Menu,
   Mic,
   Moon,
+  PenLine,
   PenTool,
   Search,
   Settings,
@@ -34,10 +36,14 @@ const NAV_ITEMS: NavItem[] = [
   { id: 'writing', label: 'Luyện viết chữ Hán', zh: '写字', icon: PenTool, group: 'Kỹ năng' },
   { id: 'pinyin', label: 'Pinyin & Nghe', zh: '听力', icon: Headphones, group: 'Kỹ năng' },
   { id: 'speaking', label: 'Luyện nói Micro', zh: '口语', icon: Mic, group: 'Kỹ năng' },
-  { id: 'exam', label: 'Bài tập & Thi thử', zh: '练习', icon: ClipboardCheck, group: 'Đánh giá' },
   { id: 'dictionary', label: 'Từ điển HSK 3.0', zh: '词典', icon: Search, group: 'Công cụ' },
   { id: 'ai', label: 'Trợ lý AI Gemini', zh: '助教', icon: Bot, group: 'Công cụ' },
   { id: 'settings', label: 'Cài đặt & Sao lưu', zh: '设置', icon: Settings, group: 'Hệ thống' },
+];
+
+const EXAM_SUB_ITEMS: { id: NavRoute; label: string; zh: string; icon: typeof PenLine }[] = [
+  { id: 'practice', label: 'Luyện bài tập', zh: '练习', icon: PenLine },
+  { id: 'mock_exam', label: 'Thi thử HSK', zh: '模拟', icon: ClipboardCheck },
 ];
 
 const MOBILE_TABS: { id: NavRoute; shortLabel: string }[] = [
@@ -50,6 +56,15 @@ const MOBILE_TABS: { id: NavRoute; shortLabel: string }[] = [
 export function Layout({ children }: { children: ReactNode }) {
   const { route, setRoute, progress, updateSettings, effectiveStreak, todayActivity } = useAppStore();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [examDropdownOpen, setExamDropdownOpen] = useState(true);
+
+  const isExamGroupActive = route === 'practice' || route === 'mock_exam';
+  const hasPracticeDraft = Boolean(progress.practiceDraft);
+  const pausedMockCount = Object.keys(progress.mockExamDrafts).length;
+
+  useEffect(() => {
+    if (isExamGroupActive) setExamDropdownOpen(true);
+  }, [isExamGroupActive]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -60,7 +75,8 @@ export function Layout({ children }: { children: ReactNode }) {
     };
   }, [drawerOpen]);
 
-  const activeNavItem = NAV_ITEMS.find((n) => n.id === route);
+  const activeNavItem =
+    NAV_ITEMS.find((n) => n.id === route) ?? EXAM_SUB_ITEMS.find((n) => n.id === route);
   const isMoreActive = !MOBILE_TABS.some((t) => t.id === route);
 
   const toggleTheme = () => {
@@ -109,6 +125,81 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {groups.map((group) => {
+          if (group === 'Đánh giá') {
+            return (
+              <div key={group}>
+                <div className="px-3 mb-1.5 text-[10px] font-semibold uppercase tracking-widest text-ink-muted">
+                  {group}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExamDropdownOpen((v) => !v)}
+                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-medium transition-colors cursor-pointer ${
+                    isExamGroupActive
+                      ? 'text-cinnabar font-semibold bg-cinnabar-soft/50'
+                      : 'text-ink-secondary hover:bg-subtle hover:text-ink'
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <ClipboardCheck className="h-4 w-4 shrink-0" />
+                    <span>Bài tập &amp; Thi thử</span>
+                    {(hasPracticeDraft || pausedMockCount > 0) && (
+                      <span className="h-2 w-2 rounded-full bg-amber" title="Có bài đang làm dở" />
+                    )}
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform duration-200 ${
+                      examDropdownOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                {examDropdownOpen && (
+                  <div className="mt-1 ml-4 pl-3 border-l border-line space-y-0.5">
+                    {EXAM_SUB_ITEMS.map((sub) => {
+                      const SubIcon = sub.icon;
+                      const active = route === sub.id;
+                      const hasBadge =
+                        (sub.id === 'practice' && hasPracticeDraft) ||
+                        (sub.id === 'mock_exam' && pausedMockCount > 0);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => navigate(sub.id)}
+                          className={`w-full flex items-center justify-between rounded-xl px-3 py-2 text-sm font-medium transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-cinnabar-soft text-cinnabar font-semibold'
+                              : 'text-ink-secondary hover:bg-subtle hover:text-ink'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <SubIcon className="h-4 w-4 shrink-0" />
+                            <span>{sub.label}</span>
+                            {hasBadge && (
+                              <span
+                                className="rounded-full bg-amber-soft px-1.5 py-0.5 text-[10px] font-bold text-amber"
+                                title="Đang làm dở"
+                              >
+                                Dở
+                              </span>
+                            )}
+                          </span>
+                          <span
+                            className={`font-hanzi text-xs ${
+                              active ? 'text-cinnabar/80' : 'text-ink-muted/60'
+                            }`}
+                          >
+                            {sub.zh}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
+
           const items = NAV_ITEMS.filter((i) => i.group === group);
           return (
             <div key={group}>

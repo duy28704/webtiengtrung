@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
-import { CheckCircle2, Keyboard, MousePointerClick, RotateCcw, XCircle } from 'lucide-react';
+import { CheckCircle2, Flag, Keyboard, MousePointerClick, RotateCcw, Volume2, XCircle } from 'lucide-react';
 import type { ExamQuestion, QuestionAnswerState } from '../../types';
 import { CATEGORY_META, normalizeChineseAnswer } from '../../lib/examGenerator';
+import { speakChinese } from '../../lib/speech';
+import { useAppStore } from '../../store/useAppStore';
 import { AudioButton } from '../AudioButton';
 
 interface QuestionRendererProps {
@@ -11,6 +13,11 @@ interface QuestionRendererProps {
   mode: 'practice' | 'mock';
   checked: boolean;
   showPinyin: boolean;
+  flagged?: boolean;
+  onToggleFlag?: () => void;
+  maxAudioPlays?: number;
+  audioPlaysUsed?: number;
+  onAudioPlayed?: () => void;
 }
 
 export function QuestionRenderer({
@@ -20,11 +27,18 @@ export function QuestionRenderer({
   mode,
   checked,
   showPinyin,
+  flagged = false,
+  onToggleFlag,
+  maxAudioPlays,
+  audioPlaysUsed = 0,
+  onAudioPlayed,
 }: QuestionRendererProps) {
+  const { progress } = useAppStore();
   const effectivePinyin = mode === 'practice' && showPinyin;
   const [inputMode, setInputMode] = useState<'tap' | 'type'>('tap');
   const [activeBlankIdx, setActiveBlankIdx] = useState<number>(0);
   const [activeLeftId, setActiveLeftId] = useState<string | null>(null);
+  const [isSpeakingLimited, setIsSpeakingLimited] = useState(false);
 
   // Reset local interactive pointers when switching questions
   useEffect(() => {
@@ -134,7 +148,7 @@ export function QuestionRenderer({
         <div className="space-y-1.5 min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-full bg-subtle px-2.5 py-0.5 text-[11px] font-semibold text-ink-secondary">
-              {CATEGORY_META[q.category].label}
+              {q.sectionPartLabel ?? CATEGORY_META[q.category].label}
             </span>
             {q.mcqVariant === 'true_false' && (
               <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-bold text-amber">
@@ -156,7 +170,24 @@ export function QuestionRenderer({
             {q.prompt}
           </h2>
         </div>
-        {renderInputModeToggle()}
+        <div className="flex items-center gap-2 shrink-0">
+          {renderInputModeToggle()}
+          {onToggleFlag && (
+            <button
+              type="button"
+              onClick={onToggleFlag}
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                flagged
+                  ? 'border-amber bg-amber-soft text-amber'
+                  : 'border-line bg-paper text-ink-muted hover:text-amber hover:border-amber/40'
+              }`}
+              title={flagged ? 'Bỏ cắm cờ câu này' : 'Cắm cờ xem lại sau'}
+            >
+              <Flag className={`h-3.5 w-3.5 ${flagged ? 'fill-current' : ''}`} />
+              <span className="hidden sm:inline">{flagged ? 'Đã cắm cờ' : 'Cắm cờ'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* ==================== 1. MCQ ==================== */}
@@ -805,50 +836,134 @@ export function QuestionRenderer({
       })()}
 
       {/* ==================== 8. LISTENING ==================== */}
-      {q.category === 'listening' && (
-        <div className="space-y-4">
-          {q.audioText && (
-            <div className="flex flex-wrap items-center justify-center gap-2.5 rounded-2xl bg-paper border border-line py-5 px-4">
-              <AudioButton text={q.audioText} rate={0.75} label="Nghe chậm (0.75x)" size="md" />
-              <AudioButton text={q.audioText} rate={1.0} label="Nghe chuẩn (1.0x)" size="lg" variant="solid" />
-            </div>
-          )}
+      {q.category === 'listening' && (() => {
+        const hasLimit = !checked && maxAudioPlays !== undefined && maxAudioPlays > 0;
+        const remaining = hasLimit ? Math.max(0, maxAudioPlays! - audioPlaysUsed) : null;
+        const exhausted = hasLimit && remaining === 0;
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {q.options?.map((opt, idx) => {
-              const selected = answer?.single === opt;
-              const isAnswer = opt === q.answer;
-              let cls = 'border-line bg-paper text-ink hover:bg-subtle';
-              if (checked) {
-                if (isAnswer) cls = 'border-jade bg-jade-soft text-jade font-semibold';
-                else if (selected) cls = 'border-cinnabar bg-cinnabar-soft text-cinnabar font-semibold';
-                else cls = 'border-line bg-paper text-ink-muted opacity-60';
-              } else if (selected) {
-                cls = 'border-cinnabar bg-cinnabar-soft text-cinnabar font-semibold';
-              }
-              return (
-                <button
-                  key={opt + idx}
-                  type="button"
-                  disabled={checked}
-                  onClick={() => setSingle(opt)}
-                  className={`min-h-[48px] rounded-xl border px-4 py-3 text-left text-sm transition-colors cursor-pointer disabled:cursor-default ${cls}`}
-                >
-                  <span className="font-bold mr-2">{String.fromCharCode(65 + idx)}.</span>
-                  <span className="font-hanzi-sans">{opt}</span>
-                </button>
-              );
-            })}
+        const playLimited = (rate: number) => {
+          if (!q.audioText || exhausted) return;
+          onAudioPlayed?.();
+          speakChinese(q.audioText, {
+            rate,
+            voiceURI: progress.settings.voiceURI,
+            onStart: () => setIsSpeakingLimited(true),
+            onEnd: () => setIsSpeakingLimited(false),
+            onError: () => setIsSpeakingLimited(false),
+          });
+        };
+
+        return (
+          <div className="space-y-4">
+            {q.audioText && (
+              <div className="flex flex-col items-center gap-3 rounded-2xl bg-paper border border-line py-5 px-4">
+                {hasLimit ? (
+                  <>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        disabled={exhausted}
+                        onClick={() => playLimited(0.8)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-subtle px-4 py-2 text-xs font-semibold text-ink hover:text-cinnabar disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Volume2 className={`h-4 w-4 ${isSpeakingLimited ? 'animate-pulse text-cinnabar' : ''}`} />
+                        Nghe chậm (0.8x)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exhausted}
+                        onClick={() => playLimited(1.0)}
+                        className="inline-flex items-center gap-2 rounded-full bg-cinnabar px-5 py-2.5 text-sm font-semibold text-white hover:bg-cinnabar-hover disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        <Volume2 className={`h-4 w-4 ${isSpeakingLimited ? 'animate-pulse' : ''}`} />
+                        Nghe chuẩn (1.0x)
+                      </button>
+                    </div>
+                    <div
+                      className={`text-xs font-semibold ${
+                        exhausted ? 'text-cinnabar' : 'text-ink-muted'
+                      }`}
+                    >
+                      {exhausted
+                        ? 'Bạn đã dùng hết 2 lượt nghe cho câu này.'
+                        : `Còn ${remaining}/${maxAudioPlays} lượt nghe`}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <AudioButton text={q.audioText} rate={0.75} label="Nghe chậm (0.75x)" size="md" />
+                    <AudioButton text={q.audioText} rate={1.0} label="Nghe chuẩn (1.0x)" size="lg" variant="solid" />
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {q.options?.map((opt, idx) => {
+                const selected = answer?.single === opt;
+                const isAnswer = opt === q.answer;
+                let cls = 'border-line bg-paper text-ink hover:bg-subtle';
+                if (checked) {
+                  if (isAnswer) cls = 'border-jade bg-jade-soft text-jade font-semibold';
+                  else if (selected) cls = 'border-cinnabar bg-cinnabar-soft text-cinnabar font-semibold';
+                  else cls = 'border-line bg-paper text-ink-muted opacity-60';
+                } else if (selected) {
+                  cls = 'border-cinnabar bg-cinnabar-soft text-cinnabar font-semibold';
+                }
+                return (
+                  <button
+                    key={opt + idx}
+                    type="button"
+                    disabled={checked}
+                    onClick={() => setSingle(opt)}
+                    className={`min-h-[48px] rounded-xl border px-4 py-3 text-left text-sm transition-colors cursor-pointer disabled:cursor-default ${cls}`}
+                  >
+                    <span className="font-bold mr-2">{String.fromCharCode(65 + idx)}.</span>
+                    <span className="font-hanzi-sans">{opt}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {checked && q.transcript && (
+              <div className="rounded-xl border border-line bg-paper p-3.5 text-xs space-y-1">
+                <div className="font-bold text-ink">Nội dung nghe (Transcript):</div>
+                <div className="whitespace-pre-wrap font-hanzi text-sm text-ink">{q.transcript}</div>
+                {q.pinyin && <div className="text-cinnabar">{q.pinyin}</div>}
+                {q.vi && <div className="text-ink-secondary">{q.vi}</div>}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* ==================== 9. PINYIN WRITE (看拼音写汉字) ==================== */}
+      {q.category === 'pinyin_write' && (
+        <div className="space-y-4">
+          <div className="rounded-2xl bg-paper border border-line p-4 sm:p-5 text-center space-y-2.5">
+            {q.targetPinyin && (
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-cinnabar-soft px-3.5 py-1 text-sm font-bold text-cinnabar">
+                Pinyin gợi ý: <span className="font-mono">{q.targetPinyin}</span>
+              </div>
+            )}
+            <div className="font-hanzi text-xl sm:text-2xl font-bold text-ink leading-relaxed">
+              {q.prompt.replace('___', answer?.single ? `【${answer.single}】` : '（ ___ ）')}
+            </div>
           </div>
 
-          {checked && q.transcript && (
-            <div className="rounded-xl border border-line bg-paper p-3.5 text-xs space-y-1">
-              <div className="font-bold text-ink">Nội dung nghe (Transcript):</div>
-              <div className="whitespace-pre-wrap font-hanzi text-sm text-ink">{q.transcript}</div>
-              {q.pinyin && <div className="text-cinnabar">{q.pinyin}</div>}
-              {q.vi && <div className="text-ink-secondary">{q.vi}</div>}
-            </div>
-          )}
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-ink-muted">
+              Gõ chữ Hán Giản thể đúng với phiên âm <strong className="text-cinnabar">{q.targetPinyin}</strong>:
+            </label>
+            <input
+              type="text"
+              disabled={checked}
+              value={answer?.single ?? ''}
+              onChange={(e) => setSingle(e.target.value)}
+              placeholder="Gõ chữ Hán Giản thể (VD: 进步)..."
+              className="w-full rounded-xl border border-line bg-paper px-4 py-3 font-hanzi text-lg text-ink focus:outline-none focus:border-cinnabar disabled:opacity-70"
+            />
+          </div>
         </div>
       )}
 
@@ -857,7 +972,8 @@ export function QuestionRenderer({
         (q.category === 'mcq' ||
           q.category === 'fill' ||
           q.category === 'order' ||
-          q.category === 'listening') && (
+          q.category === 'listening' ||
+          q.category === 'pinyin_write') && (
           <div
             className={`rounded-xl border px-4 py-3 text-xs leading-relaxed space-y-1 ${
               (q.category === 'mcq' || q.category === 'listening'

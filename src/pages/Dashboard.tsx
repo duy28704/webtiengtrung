@@ -2,17 +2,24 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  Bookmark,
   BookOpen,
   ClipboardCheck,
+  Clock,
   Flame,
   Layers,
+  Pause,
+  PenLine,
   PenTool,
+  Play,
   Search,
   Sparkles,
 } from 'lucide-react';
 import type { HSKLevel, VocabIndex } from '../types';
 import { useAppStore } from '../store/useAppStore';
-import { ALL_LESSONS } from '../data/lessons';
+import { ALL_LESSONS, getLessonById } from '../data/lessons';
+import { getMockExamSetById } from '../data/mockExamSets';
+import { gradeQuestion } from '../lib/examGenerator';
 import { loadVocabIndex } from '../lib/vocabLoader';
 import { getCardStatus, isDueToday } from '../lib/srs';
 import { formatShortDate, getTodayKey } from '../lib/vietnamese';
@@ -35,8 +42,31 @@ export function Dashboard() {
     setRoute,
     openLessonsForLevel,
     openFlashcardsForLevel,
+    openPracticeForLevel,
+    openMockExamForLevel,
     openExamForLevel,
   } = useAppStore();
+
+  const pausedMockList = useMemo(
+    () => Object.values(progress.mockExamDrafts).sort((a, b) => b.updatedAt - a.updatedAt),
+    [progress.mockExamDrafts]
+  );
+  const pausedPractice = progress.practiceDraft;
+  const lessonDraftObj = progress.lessonDraft
+    ? getLessonById(progress.lessonDraft.lessonId)
+    : undefined;
+  const bookmarkedLessonObjs = progress.bookmarkedLessons
+    .map((id) => getLessonById(id))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const bookmarkedExamObjs = progress.bookmarkedExams
+    .map((id) => getMockExamSetById(id))
+    .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const hasResumeItems =
+    pausedMockList.length > 0 ||
+    Boolean(pausedPractice) ||
+    Boolean(lessonDraftObj) ||
+    bookmarkedLessonObjs.length > 0 ||
+    bookmarkedExamObjs.length > 0;
 
   const [vocabIndex, setVocabIndex] = useState<VocabIndex | null>(null);
 
@@ -175,6 +205,138 @@ export function Dashboard() {
           </div>
         </div>
       </section>
+
+      {/* Resume & Bookmarks Hub */}
+      {hasResumeItems && (
+        <section className="rounded-2xl border border-amber/35 bg-surface p-4 sm:p-5 space-y-3.5">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-soft text-amber">
+              <Bookmark className="h-4 w-4 fill-current" />
+            </span>
+            <div>
+              <h2 className="text-sm font-bold text-ink">Đang làm dở &amp; Đã đánh dấu — Tiếp tục ngay</h2>
+              <p className="text-[11px] text-ink-muted">Mọi tiến độ tự động lưu cục bộ trong trình duyệt</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            {pausedMockList.slice(0, 2).map((d) => {
+              const answered = d.questions.filter((q) =>
+                gradeQuestion(q, d.answers[q.id]).isAnswered
+              ).length;
+              const mins = Math.floor(d.secondsLeft / 60);
+              const secs = String(d.secondsLeft % 60).padStart(2, '0');
+              return (
+                <button
+                  key={d.examSetId}
+                  type="button"
+                  onClick={() => openMockExamForLevel(d.level, d.examSetId)}
+                  className="text-left flex items-center justify-between gap-3 rounded-xl border border-amber/40 bg-amber-soft/45 px-4 py-3 hover:border-amber transition-colors cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-amber">
+                      <Pause className="h-3 w-3" /> Đề thi đang làm dở
+                    </div>
+                    <div className="text-xs font-bold text-ink truncate mt-0.5">{d.examTitle}</div>
+                    <div className="text-[11px] text-ink-secondary inline-flex items-center gap-1.5 mt-0.5">
+                      <span>{answered}/{d.questions.length} mục</span>
+                      <span>·</span>
+                      <Clock className="h-3 w-3" />
+                      <span className="font-mono">{mins}:{secs}</span>
+                    </div>
+                  </div>
+                  <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cinnabar text-white">
+                    <Play className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              );
+            })}
+
+            {pausedPractice && (
+              <button
+                type="button"
+                onClick={() => openPracticeForLevel(pausedPractice.level)}
+                className="text-left flex items-center justify-between gap-3 rounded-xl border border-jade/35 bg-jade-soft/45 px-4 py-3 hover:border-jade transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-jade">
+                    <PenLine className="h-3 w-3" /> Luyện tập đang dở
+                  </div>
+                  <div className="text-xs font-bold text-ink truncate mt-0.5">
+                    Luyện bài tập HSK {pausedPractice.level}
+                  </div>
+                  <div className="text-[11px] text-ink-secondary mt-0.5">
+                    {pausedPractice.questions.filter((q) => gradeQuestion(q, pausedPractice.answers[q.id]).isAnswered).length}/{pausedPractice.questions.length} bài đã làm
+                    {pausedPractice.flaggedIds.length > 0 && ` · ${pausedPractice.flaggedIds.length} cắm cờ`}
+                  </div>
+                </div>
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-jade text-white">
+                  <Play className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            )}
+
+            {lessonDraftObj && !progress.completedLessons.includes(lessonDraftObj.id) && (
+              <button
+                type="button"
+                onClick={() => openLessonsForLevel(lessonDraftObj.level, lessonDraftObj.id)}
+                className="text-left flex items-center justify-between gap-3 rounded-xl border border-indigo/35 bg-indigo-soft/45 px-4 py-3 hover:border-indigo transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-indigo">
+                    <BookOpen className="h-3 w-3" /> Bài học gần nhất
+                  </div>
+                  <div className="text-xs font-bold text-ink truncate mt-0.5">
+                    HSK {lessonDraftObj.level} · {lessonDraftObj.title}
+                  </div>
+                  <div className="text-[11px] text-ink-secondary font-hanzi mt-0.5">
+                    {lessonDraftObj.titleZh}
+                  </div>
+                </div>
+                <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-indigo text-white">
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </span>
+              </button>
+            )}
+
+            {bookmarkedLessonObjs.slice(0, 2).map((l) => (
+              <button
+                key={`bm-l-${l.id}`}
+                type="button"
+                onClick={() => openLessonsForLevel(l.level, l.id)}
+                className="text-left flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 hover:border-cinnabar/45 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-amber">
+                    <Bookmark className="h-3 w-3 fill-current" /> Bài học đã đánh dấu
+                  </div>
+                  <div className="text-xs font-bold text-ink truncate mt-0.5">
+                    HSK {l.level} · {l.title}
+                  </div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-ink-muted shrink-0" />
+              </button>
+            ))}
+
+            {bookmarkedExamObjs.slice(0, 2).map((ex) => (
+              <button
+                key={`bm-e-${ex.id}`}
+                type="button"
+                onClick={() => openMockExamForLevel(ex.level)}
+                className="text-left flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 hover:border-cinnabar/45 transition-colors cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1 text-[10px] font-bold uppercase text-amber">
+                    <Bookmark className="h-3 w-3 fill-current" /> Đề thi đã đánh dấu
+                  </div>
+                  <div className="text-xs font-bold text-ink truncate mt-0.5">{ex.title}</div>
+                </div>
+                <ArrowRight className="h-4 w-4 text-ink-muted shrink-0" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 4 Summary Stats */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -364,7 +526,7 @@ export function Dashboard() {
             <h3 className="text-sm font-bold text-ink">Lịch sử thi thử gần đây</h3>
             <button
               type="button"
-              onClick={() => setRoute('exam')}
+              onClick={() => setRoute('mock_exam')}
               className="text-xs font-semibold text-cinnabar hover:opacity-80 cursor-pointer"
             >
               Thi ngay
@@ -374,31 +536,32 @@ export function Dashboard() {
             <div className="flex-1 flex flex-col items-center justify-center text-center py-8 text-ink-muted">
               <ClipboardCheck className="h-8 w-8 mb-2 opacity-40" />
               <p className="text-xs">Chưa có lượt thi nào.</p>
-              <p className="text-[11px] mt-0.5">Hãy thử một bài kiểm tra nhanh HSK 1–6!</p>
+              <p className="text-[11px] mt-0.5">Hãy thử một đề thi chuẩn HSK 1–6!</p>
             </div>
           ) : (
             <div className="space-y-2.5 overflow-y-auto max-h-56 pr-1">
               {progress.examHistory.slice(0, 6).map((item) => {
-                const pass = item.scorePercent >= 60;
+                const hasOfficial = item.hskScore !== undefined && item.hskMaxScore !== undefined;
+                const pass = hasOfficial ? Boolean(item.passed) : item.scorePercent >= 60;
                 return (
                   <div
                     key={item.id}
-                    className="flex items-center justify-between rounded-xl bg-paper border border-line px-3.5 py-2.5"
+                    className="flex items-center justify-between rounded-xl bg-paper border border-line px-3.5 py-2.5 gap-2"
                   >
-                    <div>
-                      <div className="text-xs font-semibold text-ink">
-                        HSK {item.level} · {item.mode === 'mock' ? 'Thi thử' : 'Luyện tập'}
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-ink truncate">
+                        {item.examTitle ?? `HSK ${item.level} · ${item.mode === 'mock' ? 'Thi thử' : 'Luyện tập'}`}
                       </div>
                       <div className="text-[11px] text-ink-muted">
-                        {formatShortDate(item.date)} · {item.correct}/{item.total} câu
+                        {formatShortDate(item.date)} · {item.correct}/{item.total} ý
                       </div>
                     </div>
                     <span
-                      className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                      className={`rounded-full px-2.5 py-1 text-xs font-bold shrink-0 ${
                         pass ? 'bg-jade-soft text-jade' : 'bg-cinnabar-soft text-cinnabar'
                       }`}
                     >
-                      {item.scorePercent}%
+                      {hasOfficial ? `${item.hskScore}/${item.hskMaxScore}` : `${item.scorePercent}%`}
                     </span>
                   </div>
                 );

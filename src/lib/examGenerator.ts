@@ -60,6 +60,11 @@ export const CATEGORY_META: Record<
     shortLabel: 'Nghe hiểu',
     desc: 'Nghe hội thoại ngắn & từ vựng HSK',
   },
+  pinyin_write: {
+    label: 'Nhìn Pinyin viết chữ Hán',
+    shortLabel: 'Viết chữ Hán',
+    desc: 'Gõ chữ Giản thể theo Pinyin & ngữ cảnh',
+  },
 };
 
 export const ALL_CATEGORIES: ExerciseCategory[] = [
@@ -159,6 +164,7 @@ export function generateExamQuestions(params: {
     passage_cloze: 0,
     reading_comp: 0,
     listening: 0,
+    pinyin_write: 0,
   };
 
   for (let i = 0; i < count; i += 1) {
@@ -460,6 +466,7 @@ export function generateExamQuestions(params: {
     passage_cloze: pushPassageCloze,
     reading_comp: pushReadingComp,
     listening: pushListening,
+    pinyin_write: pushFill,
   };
 
   for (const cat of activeCats) {

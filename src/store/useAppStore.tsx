@@ -3,7 +3,10 @@ import type {
   AIMode,
   ExamResult,
   HSKLevel,
+  LessonDraft,
+  MockExamDraft,
   NavRoute,
+  PracticeDraft,
   SRSCardState,
   SRSRating,
   UserProgress,
@@ -39,6 +42,11 @@ const DEFAULT_PROGRESS: UserProgress = {
   srsCards: {},
   completedLessons: [],
   examHistory: [],
+  practiceDraft: null,
+  mockExamDrafts: {},
+  lessonDraft: null,
+  bookmarkedLessons: [],
+  bookmarkedExams: [],
   streak: {
     current: 0,
     best: 0,
@@ -64,6 +72,14 @@ function loadInitialProgress(): UserProgress {
       srsCards: parsed.srsCards && typeof parsed.srsCards === 'object' ? parsed.srsCards : {},
       completedLessons: Array.isArray(parsed.completedLessons) ? parsed.completedLessons : [],
       examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
+      practiceDraft: parsed.practiceDraft ?? null,
+      mockExamDrafts:
+        parsed.mockExamDrafts && typeof parsed.mockExamDrafts === 'object'
+          ? parsed.mockExamDrafts
+          : {},
+      lessonDraft: parsed.lessonDraft ?? null,
+      bookmarkedLessons: Array.isArray(parsed.bookmarkedLessons) ? parsed.bookmarkedLessons : [],
+      bookmarkedExams: Array.isArray(parsed.bookmarkedExams) ? parsed.bookmarkedExams : [],
       streak: {
         current: parsed.streak?.current ?? 0,
         best: parsed.streak?.best ?? 0,
@@ -136,7 +152,19 @@ interface AppContextValue {
   openAIWithPrompt: (prefill: AIPrefill) => void;
   openLessonsForLevel: (level: HSKLevel, lessonId?: string | null) => void;
   openFlashcardsForLevel: (level: HSKLevel) => void;
+  openPracticeForLevel: (level: HSKLevel) => void;
+  openMockExamForLevel: (level: HSKLevel, resumeSetId?: string | null) => void;
+  resumeMockSetId: string | null;
+  setResumeMockSetId: (setId: string | null) => void;
   openExamForLevel: (level: HSKLevel) => void;
+
+  // Drafts & Bookmarks
+  savePracticeDraft: (draft: PracticeDraft | null) => void;
+  saveMockExamDraft: (draft: MockExamDraft) => void;
+  deleteMockExamDraft: (examSetId: string) => void;
+  saveLessonDraft: (draft: LessonDraft | null) => void;
+  toggleBookmarkLesson: (lessonId: string) => void;
+  toggleBookmarkExam: (examSetId: string) => void;
 
   // Progress mutations
   addOrGetCard: (input: {
@@ -187,6 +215,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedLessonId, setSelectedLessonId] = useState<string | null>(null);
   const [writerTarget, setWriterTarget] = useState<string>('你好');
   const [aiPrefill, setAIPrefill] = useState<AIPrefill | null>(null);
+  const [resumeMockSetId, setResumeMockSetId] = useState<string | null>(null);
 
   // Persist to localStorage
   useEffect(() => {
@@ -365,6 +394,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
         srsCards: parsed.srsCards,
         completedLessons: Array.isArray(parsed.completedLessons) ? parsed.completedLessons : [],
         examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
+        practiceDraft: parsed.practiceDraft ?? null,
+        mockExamDrafts:
+          parsed.mockExamDrafts && typeof parsed.mockExamDrafts === 'object'
+            ? parsed.mockExamDrafts
+            : {},
+        lessonDraft: parsed.lessonDraft ?? null,
+        bookmarkedLessons: Array.isArray(parsed.bookmarkedLessons) ? parsed.bookmarkedLessons : [],
+        bookmarkedExams: Array.isArray(parsed.bookmarkedExams) ? parsed.bookmarkedExams : [],
         streak: {
           current: parsed.streak?.current ?? 0,
           best: parsed.streak?.best ?? 0,
@@ -409,9 +446,69 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setRoute('flashcards');
   }, []);
 
-  const openExamForLevel = useCallback((level: HSKLevel) => {
+  const openPracticeForLevel = useCallback((level: HSKLevel) => {
     setSelectedLevel(level);
-    setRoute('exam');
+    setRoute('practice');
+  }, []);
+
+  const openMockExamForLevel = useCallback((level: HSKLevel, resumeSetId: string | null = null) => {
+    setSelectedLevel(level);
+    setResumeMockSetId(resumeSetId);
+    setRoute('mock_exam');
+  }, []);
+
+  const openExamForLevel = useCallback(
+    (level: HSKLevel) => {
+      openMockExamForLevel(level, null);
+    },
+    [openMockExamForLevel]
+  );
+
+  const savePracticeDraft = useCallback((draft: PracticeDraft | null) => {
+    setProgress((prev) => ({ ...prev, practiceDraft: draft }));
+  }, []);
+
+  const saveMockExamDraft = useCallback((draft: MockExamDraft) => {
+    setProgress((prev) => ({
+      ...prev,
+      mockExamDrafts: { ...prev.mockExamDrafts, [draft.examSetId]: draft },
+    }));
+  }, []);
+
+  const deleteMockExamDraft = useCallback((examSetId: string) => {
+    setProgress((prev) => {
+      const next = { ...prev.mockExamDrafts };
+      delete next[examSetId];
+      return { ...prev, mockExamDrafts: next };
+    });
+  }, []);
+
+  const saveLessonDraft = useCallback((draft: LessonDraft | null) => {
+    setProgress((prev) => ({ ...prev, lessonDraft: draft }));
+  }, []);
+
+  const toggleBookmarkLesson = useCallback((lessonId: string) => {
+    setProgress((prev) => {
+      const exists = prev.bookmarkedLessons.includes(lessonId);
+      return {
+        ...prev,
+        bookmarkedLessons: exists
+          ? prev.bookmarkedLessons.filter((id) => id !== lessonId)
+          : [lessonId, ...prev.bookmarkedLessons],
+      };
+    });
+  }, []);
+
+  const toggleBookmarkExam = useCallback((examSetId: string) => {
+    setProgress((prev) => {
+      const exists = prev.bookmarkedExams.includes(examSetId);
+      return {
+        ...prev,
+        bookmarkedExams: exists
+          ? prev.bookmarkedExams.filter((id) => id !== examSetId)
+          : [examSetId, ...prev.bookmarkedExams],
+      };
+    });
   }, []);
 
   const todayKey = getTodayKey();
@@ -438,7 +535,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openAIWithPrompt,
       openLessonsForLevel,
       openFlashcardsForLevel,
+      openPracticeForLevel,
+      openMockExamForLevel,
+      resumeMockSetId,
+      setResumeMockSetId,
       openExamForLevel,
+      savePracticeDraft,
+      saveMockExamDraft,
+      deleteMockExamDraft,
+      saveLessonDraft,
+      toggleBookmarkLesson,
+      toggleBookmarkExam,
       addOrGetCard,
       reviewCard,
       toggleMasteredWord,
@@ -465,7 +572,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openAIWithPrompt,
       openLessonsForLevel,
       openFlashcardsForLevel,
+      openPracticeForLevel,
+      openMockExamForLevel,
+      resumeMockSetId,
       openExamForLevel,
+      savePracticeDraft,
+      saveMockExamDraft,
+      deleteMockExamDraft,
+      saveLessonDraft,
+      toggleBookmarkLesson,
+      toggleBookmarkExam,
       addOrGetCard,
       reviewCard,
       toggleMasteredWord,

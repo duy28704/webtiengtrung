@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Bookmark,
   Bot,
   CheckCircle2,
   Eye,
@@ -30,6 +31,8 @@ export function LessonsPage() {
     addOrGetCard,
     toggleMasteredWord,
     completeLesson,
+    saveLessonDraft,
+    toggleBookmarkLesson,
     openWriterFor,
     openAIWithPrompt,
   } = useAppStore();
@@ -42,13 +45,37 @@ export function LessonsPage() {
   const lessons = getLessonsByLevel(selectedLevel);
   const activeLesson = selectedLessonId ? getLessonById(selectedLessonId) : undefined;
 
+  // Restore saved draft if resuming the same lesson
   useEffect(() => {
-    setActiveTab('vocab');
-    setQuizAnswers({});
+    const draft = progress.lessonDraft;
+    if (selectedLessonId && draft && draft.lessonId === selectedLessonId) {
+      setActiveTab(draft.tab);
+      setQuizAnswers(draft.quizAnswers ?? {});
+    } else {
+      setActiveTab('vocab');
+      setQuizAnswers({});
+    }
     stopSequenceRef.current = true;
     setPlayingLineIdx(null);
     stopSpeaking();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedLessonId]);
+
+  // Auto-save lesson draft while studying
+  useEffect(() => {
+    if (!activeLesson) return;
+    if (progress.completedLessons.includes(activeLesson.id) && Object.keys(quizAnswers).length === 0) {
+      return;
+    }
+    saveLessonDraft({
+      lessonId: activeLesson.id,
+      level: activeLesson.level,
+      tab: activeTab,
+      quizAnswers,
+      updatedAt: Date.now(),
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeLesson?.id, activeTab, quizAnswers]);
 
   useEffect(() => {
     return () => {
@@ -125,24 +152,51 @@ export function LessonsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {lessons.map((lesson) => {
             const completed = progress.completedLessons.includes(lesson.id);
+            const bookmarked = progress.bookmarkedLessons.includes(lesson.id);
+            const isInProgress =
+              progress.lessonDraft?.lessonId === lesson.id && !completed;
             return (
-              <button
+              <div
                 key={lesson.id}
-                type="button"
                 onClick={() => setSelectedLessonId(lesson.id)}
                 className="text-left rounded-2xl border border-line bg-surface p-5 hover:border-cinnabar/50 transition-all cursor-pointer flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-lg bg-cinnabar-soft px-2.5 py-0.5 text-xs font-bold text-cinnabar">
-                      Bài {lesson.unit}
-                    </span>
-                    {completed && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-jade-soft px-2.5 py-0.5 text-xs font-semibold text-jade">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                        Đã học xong
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-lg bg-cinnabar-soft px-2.5 py-0.5 text-xs font-bold text-cinnabar">
+                        Bài {lesson.unit}
                       </span>
-                    )}
+                      {isInProgress && (
+                        <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-bold text-amber">
+                          Đang học dở
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {completed && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-jade-soft px-2.5 py-0.5 text-xs font-semibold text-jade">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Đã học xong
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleBookmarkLesson(lesson.id);
+                        }}
+                        className={`rounded-lg p-1.5 transition-colors cursor-pointer ${
+                          bookmarked
+                            ? 'text-amber bg-amber-soft'
+                            : 'text-ink-muted hover:text-amber hover:bg-subtle'
+                        }`}
+                        title={bookmarked ? 'Bỏ đánh dấu bài học' : 'Đánh dấu bài học'}
+                        aria-label="Đánh dấu bài học"
+                      >
+                        <Bookmark className={`h-4 w-4 ${bookmarked ? 'fill-current' : ''}`} />
+                      </button>
+                    </div>
                   </div>
                   <div className="mt-3 font-hanzi text-xl font-bold text-ink">{lesson.titleZh}</div>
                   {showPinyin && (
@@ -159,7 +213,7 @@ export function LessonsPage() {
                   <span>·</span>
                   <span>{lesson.dialogue.length} câu hội thoại</span>
                 </div>
-              </button>
+              </div>
             );
           })}
         </div>
@@ -208,6 +262,22 @@ export function LessonsPage() {
 
         {/* Display toggles */}
         <div className="sticky top-[60px] z-10 sm:static flex items-center gap-2 rounded-xl sm:rounded-none border border-line sm:border-0 bg-paper/95 sm:bg-transparent backdrop-blur px-2.5 py-2 sm:p-0 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleBookmarkLesson(activeLesson.id)}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+              progress.bookmarkedLessons.includes(activeLesson.id)
+                ? 'border-amber/50 bg-amber-soft text-amber'
+                : 'border-line bg-surface text-ink-secondary hover:text-amber'
+            }`}
+          >
+            <Bookmark
+              className={`h-3.5 w-3.5 ${
+                progress.bookmarkedLessons.includes(activeLesson.id) ? 'fill-current' : ''
+              }`}
+            />
+            {progress.bookmarkedLessons.includes(activeLesson.id) ? 'Đã đánh dấu' : 'Đánh dấu'}
+          </button>
           <button
             type="button"
             onClick={() => updateSettings({ showPinyin: !showPinyin })}
