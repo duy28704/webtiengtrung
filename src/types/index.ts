@@ -37,6 +37,9 @@ export interface LessonVocabItem {
   pinyin: string;
   meaning: string;
   pos?: string;
+  exampleZh?: string;
+  examplePinyin?: string;
+  exampleVi?: string;
 }
 
 export interface GrammarExample {
@@ -50,6 +53,7 @@ export interface GrammarPoint {
   title: string;
   explanation: string;
   examples: GrammarExample[];
+  commonMistake?: string;
 }
 
 export interface DialogueLine {
@@ -94,6 +98,23 @@ export interface CultureNote {
   tips: string[];
 }
 
+export interface LessonReadingPassage {
+  title: string;
+  zh: string;
+  pinyin: string;
+  vi: string;
+}
+
+export interface WordComparisonItem {
+  words: [string, string];
+  pinyins: [string, string];
+  difference: string;
+  examples: [
+    { zh: string; pinyin: string; vi: string },
+    { zh: string; pinyin: string; vi: string },
+  ];
+}
+
 export interface LessonQuizItem {
   question: string;
   options: string[];
@@ -116,6 +137,8 @@ export interface Lesson {
   phonetics?: PhoneticPoint[];
   hanziNotes?: HanziLessonNote;
   cultureNote?: CultureNote;
+  readingPassage?: LessonReadingPassage;
+  wordComparisons?: WordComparisonItem[];
 }
 
 export type SRSRating = 1 | 2 | 3 | 4; // 1=Again, 2=Hard, 3=Good, 4=Easy
@@ -302,7 +325,7 @@ export interface MockExamDraft {
 export interface LessonDraft {
   lessonId: string;
   level: HSKLevel;
-  tab: 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'quiz';
+  tab: 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'compare' | 'quiz';
   quizAnswers: Record<number, number>;
   updatedAt: number;
 }
@@ -351,6 +374,7 @@ export interface UserProgress {
   lessonDraft: LessonDraft | null;
   bookmarkedLessons: string[];
   bookmarkedExams: string[];
+  customCardImages: Record<string, string>;
   streak: {
     current: number;
     best: number;

@@ -1,11 +1,27 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bot, CheckCircle2, Layers, PenTool, RotateCcw, Sparkles } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
+import {
+  Bot,
+  CheckCircle2,
+  Eye,
+  EyeOff,
+  Globe,
+  ImagePlus,
+  Layers,
+  PenTool,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import type { HSKLevel, SRSCardState, SRSRating } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { loadLevelVocab } from '../lib/vocabLoader';
 import { createSRSCard, isDueToday, makeCardKey, previewIntervalLabel } from '../lib/srs';
 import { speakChinese } from '../lib/speech';
+import { compressImageFileToDataUrl } from '../lib/flashcardVisuals';
 import { AudioButton } from '../components/AudioButton';
+import { FlashcardVisual } from '../components/FlashcardVisual';
 
 type StudyMode = 'due' | 'new' | 'all';
 
@@ -22,6 +38,7 @@ export function FlashcardPage() {
     selectedLevel,
     setSelectedLevel,
     reviewCard,
+    setCustomCardImage,
     openWriterFor,
     openAIWithPrompt,
   } = useAppStore();
@@ -34,6 +51,13 @@ export function FlashcardPage() {
   const [loading, setLoading] = useState(false);
   const [reviewedCount, setReviewedCount] = useState(0);
   const [sessionDone, setSessionDone] = useState(false);
+  const [showFrontImage, setShowFrontImage] = useState(false);
+  const [useOnlinePhotos, setUseOnlinePhotos] = useState(true);
+  const [imageModalOpen, setImageModalOpen] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [imageError, setImageError] = useState<string | null>(null);
+  const [compressing, setCompressing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const dueCountForLevel = useMemo(
     () =>
@@ -94,6 +118,50 @@ export function FlashcardPage() {
   }, [mode, selectedLevel, sessionSize]);
 
   const currentCard = deck[index];
+  const currentCardCustomImage = currentCard ? progress.customCardImages[currentCard.id] : undefined;
+
+  const openImageModal = () => {
+    if (!currentCard) return;
+    setImageUrlInput(
+      currentCardCustomImage && !currentCardCustomImage.startsWith('data:')
+        ? currentCardCustomImage
+        : ''
+    );
+    setImageError(null);
+    setImageModalOpen(true);
+  };
+
+  const handleSaveImageUrl = () => {
+    if (!currentCard) return;
+    const trimmed = imageUrlInput.trim();
+    if (!trimmed) {
+      setImageError('Vui lòng dán đường dẫn ảnh (https://...) hoặc chọn tệp từ máy.');
+      return;
+    }
+    if (!/^https?:\/\//i.test(trimmed)) {
+      setImageError('Đường dẫn ảnh phải bắt đầu bằng http:// hoặc https://');
+      return;
+    }
+    setCustomCardImage(currentCard.id, trimmed);
+    setImageModalOpen(false);
+  };
+
+  const handleImageFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !currentCard) return;
+    setImageError(null);
+    setCompressing(true);
+    try {
+      const dataUrl = await compressImageFileToDataUrl(file, 480, 0.78);
+      setCustomCardImage(currentCard.id, dataUrl);
+      setImageModalOpen(false);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : 'Không thể xử lý ảnh.');
+    } finally {
+      setCompressing(false);
+    }
+  };
 
   const handleRate = useCallback(
     (rating: SRSRating) => {
@@ -215,6 +283,34 @@ export function FlashcardPage() {
             ))}
           </div>
         </div>
+
+        {/* Visual toggles */}
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-line">
+          <button
+            type="button"
+            onClick={() => setShowFrontImage((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              showFrontImage
+                ? 'border-cinnabar/40 bg-cinnabar-soft text-cinnabar'
+                : 'border-line bg-paper text-ink-secondary hover:text-ink'
+            }`}
+          >
+            {showFrontImage ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+            Ảnh ở mặt trước
+          </button>
+          <button
+            type="button"
+            onClick={() => setUseOnlinePhotos((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              useOnlinePhotos
+                ? 'border-jade/40 bg-jade-soft text-jade'
+                : 'border-line bg-paper text-ink-secondary hover:text-ink'
+            }`}
+          >
+            <Globe className="h-3.5 w-3.5" />
+            Ảnh thật Online {useOnlinePhotos ? '(Bật)' : '(Tắt)'}
+          </button>
+        </div>
       </div>
 
       {/* Main Card Area */}
@@ -285,42 +381,55 @@ export function FlashcardPage() {
 
           {/* 3D Flip Card */}
           <div
-            className="flip-perspective h-[320px] sm:h-[360px] cursor-pointer"
+            className="flip-perspective h-[390px] sm:h-[440px] cursor-pointer"
             onClick={() => setFlipped((f) => !f)}
           >
             <div className={`flip-inner ${flipped ? 'is-flipped' : ''}`}>
               {/* Front */}
-              <div className="flip-face rounded-3xl border border-line bg-surface shadow-sm p-5 sm:p-8 flex flex-col items-center justify-between">
-                <div className="w-full flex items-center justify-between">
+              <div className="flip-face rounded-3xl border border-line bg-surface shadow-sm p-5 sm:p-7 flex flex-col items-center justify-between gap-2">
+                <div className="w-full flex items-center justify-between shrink-0">
                   <span className="rounded-full bg-cinnabar-soft px-3 py-1 text-xs font-bold text-cinnabar">
                     HSK {currentCard.level}
                   </span>
                   <AudioButton text={currentCard.hanzi} />
                 </div>
-                <div className="text-center px-2">
+                <div className="text-center px-2 flex flex-col items-center gap-3 my-auto w-full">
+                  {showFrontImage && (
+                    <div className="w-full max-w-xs" onClick={(e) => e.stopPropagation()}>
+                      <FlashcardVisual
+                        hanzi={currentCard.hanzi}
+                        meaning={currentCard.meaning}
+                        pos={currentCard.pos}
+                        radical={currentCard.radical}
+                        customImage={currentCardCustomImage}
+                        onlinePhotoEnabled={useOnlinePhotos}
+                        onEditClick={openImageModal}
+                      />
+                    </div>
+                  )}
                   <div
                     className={`font-hanzi font-bold text-ink tracking-wide break-words ${
                       currentCard.hanzi.length >= 4
-                        ? 'text-4xl sm:text-6xl'
-                        : 'text-5xl sm:text-7xl'
+                        ? 'text-4xl sm:text-5xl'
+                        : 'text-5xl sm:text-6xl'
                     }`}
                   >
                     {currentCard.hanzi}
                   </div>
                   {currentCard.radical && (
-                    <div className="mt-4 text-xs text-ink-muted">
+                    <div className="text-xs text-ink-muted">
                       Bộ thủ: <span className="font-hanzi text-sm text-ink-secondary">{currentCard.radical}</span>
                     </div>
                   )}
                 </div>
-                <div className="text-xs text-ink-muted text-center">
-                  <span className="hidden sm:inline">Bấm vào thẻ (hoặc Space) để xem Pinyin &amp; nghĩa</span>
+                <div className="text-xs text-ink-muted text-center shrink-0">
+                  <span className="hidden sm:inline">Bấm vào thẻ (hoặc Space) để xem Pinyin, ảnh &amp; nghĩa</span>
                   <span className="sm:hidden">Chạm vào thẻ để xem đáp án</span>
                 </div>
               </div>
 
               {/* Back */}
-              <div className="flip-face flip-back rounded-3xl border border-cinnabar/35 bg-surface shadow-sm p-5 sm:p-8 flex flex-col items-center justify-between gap-2">
+              <div className="flip-face flip-back rounded-3xl border border-cinnabar/35 bg-surface shadow-sm p-5 sm:p-7 flex flex-col items-center justify-between gap-2.5">
                 <div className="w-full flex items-center justify-between shrink-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="rounded-full bg-cinnabar-soft px-3 py-1 text-xs font-bold text-cinnabar shrink-0">
@@ -335,16 +444,28 @@ export function FlashcardPage() {
                   <AudioButton text={currentCard.hanzi} />
                 </div>
 
-                <div className="text-center space-y-1.5 sm:space-y-2 max-w-md w-full overflow-y-auto px-1 my-auto">
+                <div className="w-full max-w-md shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <FlashcardVisual
+                    hanzi={currentCard.hanzi}
+                    meaning={currentCard.meaning}
+                    pos={currentCard.pos}
+                    radical={currentCard.radical}
+                    customImage={currentCardCustomImage}
+                    onlinePhotoEnabled={useOnlinePhotos}
+                    onEditClick={openImageModal}
+                  />
+                </div>
+
+                <div className="text-center space-y-1 max-w-md w-full overflow-y-auto px-1 my-auto">
                   <div
                     className={`font-hanzi font-bold text-ink ${
-                      currentCard.hanzi.length >= 4 ? 'text-3xl sm:text-4xl' : 'text-4xl sm:text-5xl'
+                      currentCard.hanzi.length >= 4 ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
                     }`}
                   >
                     {currentCard.hanzi}
                   </div>
-                  <div className="text-lg sm:text-xl font-semibold text-cinnabar">{currentCard.pinyin}</div>
-                  <div className="text-sm sm:text-lg text-ink-secondary leading-relaxed">
+                  <div className="text-base sm:text-lg font-semibold text-cinnabar">{currentCard.pinyin}</div>
+                  <div className="text-sm sm:text-base text-ink-secondary leading-relaxed">
                     {currentCard.meaning}
                   </div>
                 </div>
@@ -401,6 +522,102 @@ export function FlashcardPage() {
               Hiện đáp án
             </button>
           )}
+        </div>
+      )}
+
+      {/* Custom Card Image Modal */}
+      {imageModalOpen && currentCard && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs"
+          onClick={() => setImageModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-line bg-surface p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ImagePlus className="h-4 w-4 text-cinnabar" />
+                <h3 className="text-sm font-bold text-ink">
+                  Đổi ảnh minh họa — <span className="font-hanzi">{currentCard.hanzi}</span>
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setImageModalOpen(false)}
+                className="rounded-lg p-1 text-ink-muted hover:text-ink cursor-pointer"
+                aria-label="Đóng"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-ink-secondary">
+                Dán đường dẫn ảnh (URL):
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={imageUrlInput}
+                  onChange={(e) => setImageUrlInput(e.target.value)}
+                  placeholder="https://example.com/photo.jpg"
+                  className="flex-1 rounded-xl border border-line bg-paper px-3 py-2 text-sm text-ink focus:outline-none focus:border-cinnabar"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveImageUrl}
+                  className="rounded-xl bg-cinnabar px-4 py-2 text-xs font-semibold text-white hover:bg-cinnabar-hover cursor-pointer"
+                >
+                  Lưu
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-ink-muted">
+              <span className="h-px flex-1 bg-line" />
+              hoặc
+              <span className="h-px flex-1 bg-line" />
+            </div>
+
+            <div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageFileChange}
+                className="hidden"
+              />
+              <button
+                type="button"
+                disabled={compressing}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl border border-dashed border-cinnabar/45 bg-cinnabar-soft/30 py-3 text-xs font-semibold text-cinnabar hover:bg-cinnabar-soft/60 cursor-pointer disabled:opacity-50"
+              >
+                <Upload className="h-4 w-4" />
+                {compressing ? 'Đang nén ảnh…' : 'Tải ảnh từ thiết bị (tự nén nhẹ lưu cục bộ)'}
+              </button>
+            </div>
+
+            {imageError && (
+              <div className="rounded-xl bg-cinnabar-soft px-3 py-2 text-xs text-cinnabar">
+                {imageError}
+              </div>
+            )}
+
+            {currentCardCustomImage && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomCardImage(currentCard.id, null);
+                  setImageModalOpen(false);
+                }}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-paper py-2 text-xs font-semibold text-ink-secondary hover:text-cinnabar cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Xóa ảnh riêng (dùng ảnh mặc định)
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

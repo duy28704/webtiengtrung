@@ -47,6 +47,7 @@ const DEFAULT_PROGRESS: UserProgress = {
   lessonDraft: null,
   bookmarkedLessons: [],
   bookmarkedExams: [],
+  customCardImages: {},
   streak: {
     current: 0,
     best: 0,
@@ -80,6 +81,10 @@ function loadInitialProgress(): UserProgress {
       lessonDraft: parsed.lessonDraft ?? null,
       bookmarkedLessons: Array.isArray(parsed.bookmarkedLessons) ? parsed.bookmarkedLessons : [],
       bookmarkedExams: Array.isArray(parsed.bookmarkedExams) ? parsed.bookmarkedExams : [],
+      customCardImages:
+        parsed.customCardImages && typeof parsed.customCardImages === 'object'
+          ? parsed.customCardImages
+          : {},
       streak: {
         current: parsed.streak?.current ?? 0,
         best: parsed.streak?.best ?? 0,
@@ -165,6 +170,7 @@ interface AppContextValue {
   saveLessonDraft: (draft: LessonDraft | null) => void;
   toggleBookmarkLesson: (lessonId: string) => void;
   toggleBookmarkExam: (examSetId: string) => void;
+  setCustomCardImage: (cardKey: string, imageUrl: string | null) => void;
 
   // Progress mutations
   addOrGetCard: (input: {
@@ -402,6 +408,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
         lessonDraft: parsed.lessonDraft ?? null,
         bookmarkedLessons: Array.isArray(parsed.bookmarkedLessons) ? parsed.bookmarkedLessons : [],
         bookmarkedExams: Array.isArray(parsed.bookmarkedExams) ? parsed.bookmarkedExams : [],
+        customCardImages:
+          parsed.customCardImages && typeof parsed.customCardImages === 'object'
+            ? parsed.customCardImages
+            : {},
         streak: {
           current: parsed.streak?.current ?? 0,
           best: parsed.streak?.best ?? 0,
@@ -511,6 +521,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const setCustomCardImage = useCallback((cardKey: string, imageUrl: string | null) => {
+    setProgress((prev) => {
+      const next = { ...prev.customCardImages };
+      if (!imageUrl || !imageUrl.trim()) {
+        delete next[cardKey];
+      } else {
+        next[cardKey] = imageUrl.trim();
+      }
+      return { ...prev, customCardImages: next };
+    });
+  }, []);
+
   const todayKey = getTodayKey();
   const yesterdayKey = getYesterdayKey();
   const effectiveStreak =
@@ -546,6 +568,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveLessonDraft,
       toggleBookmarkLesson,
       toggleBookmarkExam,
+      setCustomCardImage,
       addOrGetCard,
       reviewCard,
       toggleMasteredWord,
@@ -582,6 +605,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       saveLessonDraft,
       toggleBookmarkLesson,
       toggleBookmarkExam,
+      setCustomCardImage,
       addOrGetCard,
       reviewCard,
       toggleMasteredWord,

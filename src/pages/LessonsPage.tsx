@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   ArrowRight,
   Bookmark,
+  BookOpenText,
   Bot,
   CheckCircle2,
   Eye,
   EyeOff,
+  GitCompareArrows,
   Globe,
   PenTool,
   Play,
@@ -21,7 +24,7 @@ import { getCardStatus, makeCardKey } from '../lib/srs';
 import { speakChinese, stopSpeaking } from '../lib/speech';
 import { AudioButton } from '../components/AudioButton';
 
-type LessonTab = 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'quiz';
+type LessonTab = 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'compare' | 'quiz';
 
 export function LessonsPage() {
   const {
@@ -51,6 +54,9 @@ export function LessonsPage() {
     activeLesson &&
       ((activeLesson.phonetics && activeLesson.phonetics.length > 0) || activeLesson.hanziNotes)
   );
+  const hasCompareTab = Boolean(
+    activeLesson && activeLesson.wordComparisons && activeLesson.wordComparisons.length > 0
+  );
 
   // Restore saved draft if resuming the same lesson
   useEffect(() => {
@@ -60,8 +66,14 @@ export function LessonsPage() {
       targetLesson &&
         ((targetLesson.phonetics && targetLesson.phonetics.length > 0) || targetLesson.hanziNotes)
     );
+    const targetHasCompare = Boolean(
+      targetLesson && targetLesson.wordComparisons && targetLesson.wordComparisons.length > 0
+    );
     if (selectedLessonId && draft && draft.lessonId === selectedLessonId) {
-      setActiveTab(draft.tab === 'phonetics' && !targetHasPhonetics ? 'vocab' : draft.tab);
+      let restoredTab = draft.tab;
+      if (restoredTab === 'phonetics' && !targetHasPhonetics) restoredTab = 'vocab';
+      if (restoredTab === 'compare' && !targetHasCompare) restoredTab = 'vocab';
+      setActiveTab(restoredTab);
       setQuizAnswers(draft.quizAnswers ?? {});
     } else {
       setActiveTab('vocab');
@@ -135,7 +147,7 @@ export function LessonsPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-ink">Lộ trình bài học HSK 3.0</h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            {ALL_LESSONS.length} bài học chuẩn HSK 3.0 (trọn bộ 15 bài Giáo trình Chuẩn HSK 1 + 25 bài HSK 2–6), gồm từ vựng, ngữ pháp, hội thoại, phát âm &amp; chữ Hán.
+            {ALL_LESSONS.length} bài học chuẩn HSK 3.0 (15 bài Giáo trình Chuẩn HSK 1 + 50 bài HSK 2–6), đầy đủ ví dụ từng từ, lỗi hay sai, bài đọc ngắn &amp; phân biệt từ gần nghĩa.
           </p>
         </div>
 
@@ -175,13 +187,23 @@ export function LessonsPage() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="rounded-lg bg-cinnabar-soft px-2.5 py-0.5 text-xs font-bold text-cinnabar">
                         Bài {lesson.unit}
                       </span>
                       {isInProgress && (
                         <span className="rounded-full bg-amber-soft px-2 py-0.5 text-[10px] font-bold text-amber">
                           Đang học dở
+                        </span>
+                      )}
+                      {lesson.readingPassage && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-jade-soft px-2 py-0.5 text-[10px] font-bold text-jade">
+                          <BookOpenText className="h-3 w-3" /> Bài đọc
+                        </span>
+                      )}
+                      {lesson.wordComparisons && lesson.wordComparisons.length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-subtle px-2 py-0.5 text-[10px] font-bold text-ink-secondary">
+                          <GitCompareArrows className="h-3 w-3" /> So sánh từ
                         </span>
                       )}
                       {lesson.cultureNote && (
@@ -268,8 +290,21 @@ export function LessonsPage() {
   const tabItems: { id: LessonTab; label: string }[] = [
     { id: 'vocab', label: `Từ vựng (${activeLesson.vocabulary.length})` },
     { id: 'grammar', label: `Ngữ pháp (${activeLesson.grammar.length})` },
-    { id: 'dialogue', label: `Hội thoại (${activeLesson.dialogue.length})` },
+    {
+      id: 'dialogue',
+      label: activeLesson.readingPassage
+        ? 'Hội thoại & Đọc'
+        : `Hội thoại (${activeLesson.dialogue.length})`,
+    },
     ...(hasPhoneticsTab ? [{ id: 'phonetics' as LessonTab, label: 'Phát âm & Chữ Hán' }] : []),
+    ...(hasCompareTab
+      ? [
+          {
+            id: 'compare' as LessonTab,
+            label: `Phân biệt từ (${activeLesson.wordComparisons!.length})`,
+          },
+        ]
+      : []),
     { id: 'quiz', label: `Kiểm tra (${activeLesson.quiz.length})` },
   ];
 
@@ -355,7 +390,11 @@ export function LessonsPage() {
       {/* Section Tabs */}
       <div
         className={`grid grid-cols-2 ${
-          hasPhoneticsTab ? 'sm:grid-cols-5' : 'sm:grid-cols-4'
+          tabItems.length >= 6
+            ? 'sm:grid-cols-3 lg:grid-cols-6'
+            : tabItems.length === 5
+              ? 'sm:grid-cols-5'
+              : 'sm:grid-cols-4'
         } gap-1.5 rounded-xl bg-subtle p-1.5 border border-line`}
       >
         {tabItems.map((tab) => (
@@ -436,6 +475,23 @@ export function LessonsPage() {
                   </div>
                   <AudioButton text={v.hanzi} />
                 </div>
+
+                {v.exampleZh && (
+                  <div className="rounded-xl bg-paper border border-line/80 px-3 py-2 flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-hanzi text-sm font-medium text-ink leading-snug">
+                        {v.exampleZh}
+                      </div>
+                      {showPinyin && v.examplePinyin && (
+                        <div className="text-[11px] text-cinnabar mt-0.5">{v.examplePinyin}</div>
+                      )}
+                      {showVi && v.exampleVi && (
+                        <div className="text-[11px] text-ink-muted mt-0.5">{v.exampleVi}</div>
+                      )}
+                    </div>
+                    <AudioButton text={v.exampleZh} size="sm" variant="ghost" />
+                  </div>
+                )}
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-line">
                   <button
@@ -524,6 +580,15 @@ export function LessonsPage() {
                   </div>
                 ))}
               </div>
+              {g.commonMistake && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber/35 bg-amber-soft/55 px-4 py-3 text-xs sm:text-sm">
+                  <AlertTriangle className="h-4 w-4 text-amber shrink-0 mt-0.5" />
+                  <div className="text-ink-secondary leading-relaxed">
+                    <strong className="text-amber">Lưu ý lỗi hay sai của người Việt:</strong>{' '}
+                    {g.commonMistake}
+                  </div>
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -606,6 +671,113 @@ export function LessonsPage() {
               );
             })}
           </div>
+
+          {activeLesson.readingPassage && (
+            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-3.5 mt-4">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2">
+                  <BookOpenText className="h-4 w-4 text-jade" />
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-jade">
+                      Bài đọc ngắn · 课文
+                    </div>
+                    <h3 className="text-base font-bold text-ink">
+                      {activeLesson.readingPassage.title}
+                    </h3>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <AudioButton
+                    text={activeLesson.readingPassage.zh}
+                    rate={0.75}
+                    label="0.75x"
+                    size="sm"
+                  />
+                  <AudioButton
+                    text={activeLesson.readingPassage.zh}
+                    rate={1.0}
+                    label="1.0x"
+                    size="sm"
+                  />
+                </div>
+              </div>
+              <p className="font-hanzi text-base sm:text-lg leading-[2] text-ink whitespace-pre-line">
+                {activeLesson.readingPassage.zh}
+              </p>
+              {showPinyin && (
+                <p className="text-xs sm:text-sm text-cinnabar leading-relaxed pt-3 border-t border-line whitespace-pre-line">
+                  {activeLesson.readingPassage.pinyin}
+                </p>
+              )}
+              {showVi && (
+                <p className="text-xs sm:text-sm text-ink-secondary leading-relaxed pt-3 border-t border-line whitespace-pre-line">
+                  <strong className="text-ink">Dịch nghĩa:</strong> {activeLesson.readingPassage.vi}
+                </p>
+              )}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* WORD COMPARISON TAB (HSK 2–6) */}
+      {activeTab === 'compare' && hasCompareTab && (
+        <div className="space-y-4">
+          {activeLesson.wordComparisons!.map((cmp, idx) => (
+            <div key={idx} className="rounded-2xl border border-line bg-surface p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-soft px-2.5 py-0.5 text-[11px] font-bold text-indigo">
+                  <GitCompareArrows className="h-3.5 w-3.5" /> So sánh cặp từ {idx + 1}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {[0, 1].map((side) => (
+                  <div
+                    key={side}
+                    className={`rounded-xl border p-4 space-y-2 ${
+                      side === 0
+                        ? 'border-cinnabar/30 bg-cinnabar-soft/30'
+                        : 'border-jade/30 bg-jade-soft/30'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-hanzi text-2xl font-bold text-ink">
+                          {cmp.words[side]}
+                        </span>
+                        {showPinyin && (
+                          <span className="ml-2 text-xs font-semibold text-cinnabar">
+                            {cmp.pinyins[side]}
+                          </span>
+                        )}
+                      </div>
+                      <AudioButton text={cmp.words[side]} size="sm" />
+                    </div>
+                    <div className="rounded-lg bg-surface/90 border border-line/70 px-3 py-2 flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-hanzi text-sm font-medium text-ink">
+                          {cmp.examples[side].zh}
+                        </div>
+                        {showPinyin && (
+                          <div className="text-[11px] text-cinnabar mt-0.5">
+                            {cmp.examples[side].pinyin}
+                          </div>
+                        )}
+                        {showVi && (
+                          <div className="text-xs text-ink-secondary mt-0.5">
+                            {cmp.examples[side].vi}
+                          </div>
+                        )}
+                      </div>
+                      <AudioButton text={cmp.examples[side].zh} size="sm" variant="ghost" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="rounded-xl bg-paper border border-line px-4 py-3 text-xs sm:text-sm text-ink-secondary leading-relaxed">
+                <strong className="text-ink">Điểm khác biệt chính:</strong> {cmp.difference}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
