@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hanngu-studio-v1';
+const CACHE_NAME = 'hanngu-studio-v2';
 const APP_SHELL = ['/', '/index.html', '/icon.svg', '/manifest.webmanifest'];
 
 self.addEventListener('install', (event) => {
@@ -23,7 +23,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first for HSK JSON data files, network-first for navigation/assets
+  // Cache-first for HSK JSON data & curriculum files (supports full offline mode)
   if (url.pathname.startsWith('/data/')) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {

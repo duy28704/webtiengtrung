@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import HanziWriter from 'hanzi-writer';
-import { Eye, EyeOff, PenTool, Play, Repeat, RotateCcw, Search } from 'lucide-react';
+import { Eye, EyeOff, PenTool, Play, Repeat, RotateCcw, Search, X } from 'lucide-react';
 import type { HSKLevel, VocabWord } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { loadLevelVocab } from '../lib/vocabLoader';
@@ -8,7 +8,7 @@ import { extractCJKChars } from '../lib/vietnamese';
 import { AudioButton } from '../components/AudioButton';
 
 export function WritingPage() {
-  const { writerTarget, progress, recordActivity } = useAppStore();
+  const { writerTarget, lessonScope, clearLessonScope, progress, recordActivity } = useAppStore();
 
   const [level, setLevel] = useState<HSKLevel>(1);
   const [words, setWords] = useState<VocabWord[]>([]);
@@ -52,10 +52,14 @@ export function WritingPage() {
   }, [writerTarget]);
 
   useEffect(() => {
+    if (lessonScope && lessonScope.words.length > 0) {
+      setWords(lessonScope.words);
+      return;
+    }
     loadLevelVocab(level)
       .then((list) => setWords(list))
       .catch(() => setWords([]));
-  }, [level]);
+  }, [level, lessonScope]);
 
   const chars = useMemo(() => {
     const extracted = extractCJKChars(customInput);
@@ -203,6 +207,22 @@ export function WritingPage() {
           Xem thứ tự nét bút chuẩn và luyện viết tương tác trực tiếp bằng chuột hoặc cảm ứng trên ô chữ mễ (米字格).
         </p>
       </div>
+
+      {lessonScope && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo/35 bg-indigo-soft/55 px-4 py-3 text-xs sm:text-sm">
+          <div className="text-ink">
+            <span className="font-bold text-indigo">Tập viết theo bài học:</span> HSK {lessonScope.level} · Bài{' '}
+            {lessonScope.unit} — <strong>{lessonScope.title}</strong> ({lessonScope.words.length} từ)
+          </div>
+          <button
+            type="button"
+            onClick={clearLessonScope}
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo/30 bg-surface px-2.5 py-1 text-xs font-semibold text-indigo hover:bg-indigo hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" /> Thoát chế độ theo bài
+          </button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Canvas Area */}

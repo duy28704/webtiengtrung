@@ -17,6 +17,7 @@ import {
   RotateCcw,
   Shuffle,
   Trash2,
+  X,
   XCircle,
 } from 'lucide-react';
 import type {
@@ -62,6 +63,8 @@ export function PracticePage() {
   const {
     selectedLevel,
     setSelectedLevel,
+    lessonScope,
+    clearLessonScope,
     progress,
     savePracticeDraft,
     recordExamResult,
@@ -134,7 +137,10 @@ export function PracticePage() {
   const startNewPractice = async () => {
     setLoading(true);
     try {
-      const vocab = await loadLevelVocab(selectedLevel);
+      const vocab =
+        lessonScope && lessonScope.words.length >= 4
+          ? lessonScope.words
+          : await loadLevelVocab(selectedLevel);
       const qs = generateExamQuestions({
         level: selectedLevel,
         categories: selectedCats,
@@ -224,6 +230,22 @@ export function PracticePage() {
             Luyện tập tự do không bấm giờ theo 8 dạng bài. Có nút <strong>Kiểm tra ngay</strong>, bật/tắt Pinyin, tự động lưu tiến độ và cắm cờ câu hỏi khó.
           </p>
         </div>
+
+        {lessonScope && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo/35 bg-indigo-soft/55 px-4 py-3 text-xs sm:text-sm">
+            <div className="text-ink">
+              <span className="font-bold text-indigo">Luyện tập theo bài học:</span> HSK {lessonScope.level} · Bài{' '}
+              {lessonScope.unit} — <strong>{lessonScope.title}</strong> ({lessonScope.words.length} từ)
+            </div>
+            <button
+              type="button"
+              onClick={clearLessonScope}
+              className="inline-flex items-center gap-1 rounded-lg border border-indigo/30 bg-surface px-2.5 py-1 text-xs font-semibold text-indigo hover:bg-indigo hover:text-white transition-colors cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" /> Thoát chế độ theo bài
+            </button>
+          </div>
+        )}
 
         {/* Resume Draft Banner */}
         {draft && (

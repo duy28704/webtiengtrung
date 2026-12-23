@@ -1,19 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import {
-  Bot,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  Globe,
-  ImagePlus,
-  Layers,
-  PenTool,
-  RotateCcw,
-  Sparkles,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
+import { Bot, CheckCircle2, Eye, EyeOff, Globe, ImagePlus, Layers, PenTool, RotateCcw, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import type { HSKLevel, SRSCardState, SRSRating } from '../types';
 import { useAppStore } from '../store/useAppStore';
 import { loadLevelVocab } from '../lib/vocabLoader';
@@ -39,6 +25,8 @@ export function FlashcardPage() {
     setSelectedLevel,
     reviewCard,
     setCustomCardImage,
+    lessonScope,
+    clearLessonScope,
     openWriterFor,
     openAIWithPrompt,
   } = useAppStore();
@@ -75,7 +63,21 @@ export function FlashcardPage() {
       setSessionDone(false);
 
       try {
-        if (targetMode === 'due') {
+        if (lessonScope && lessonScope.words.length > 0) {
+          const scoped = lessonScope.words.map((w) =>
+            progress.srsCards[makeCardKey(w.level, w.hanzi)] ??
+            createSRSCard({
+              id: makeCardKey(w.level, w.hanzi),
+              hanzi: w.hanzi,
+              pinyin: w.pinyin,
+              meaning: w.meaning,
+              level: w.level,
+              radical: w.radical,
+              pos: w.pos,
+            })
+          );
+          setDeck(scoped);
+        } else if (targetMode === 'due') {
           const dueCards = Object.values(progress.srsCards)
             .filter((c) => c.level === level && isDueToday(c))
             .sort((a, b) => a.nextReview - b.nextReview)
@@ -108,14 +110,14 @@ export function FlashcardPage() {
         setLoading(false);
       }
     },
-    [progress.srsCards]
+    [lessonScope, progress.srsCards]
   );
 
   useEffect(() => {
     void buildDeck(mode, selectedLevel, sessionSize);
     // Intentionally rebuild only when user changes filters (not on every card review mutation)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, selectedLevel, sessionSize]);
+  }, [mode, selectedLevel, sessionSize, lessonScope]);
 
   const currentCard = deck[index];
   const currentCardCustomImage = currentCard ? progress.customCardImages[currentCard.id] : undefined;
@@ -223,6 +225,23 @@ export function FlashcardPage() {
           <span className="sm:hidden"> Chạm vào thẻ để lật và chọn mức độ nhớ.</span>
         </p>
       </div>
+
+      {/* Lesson Scope Banner */}
+      {lessonScope && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-indigo/35 bg-indigo-soft/55 px-4 py-3 text-xs sm:text-sm">
+          <div className="text-ink">
+            <span className="font-bold text-indigo">Theo bài học:</span> HSK {lessonScope.level} · Bài{' '}
+            {lessonScope.unit} — <strong>{lessonScope.title}</strong> ({lessonScope.words.length} từ)
+          </div>
+          <button
+            type="button"
+            onClick={clearLessonScope}
+            className="inline-flex items-center gap-1 rounded-lg border border-indigo/30 bg-surface px-2.5 py-1 text-xs font-semibold text-indigo hover:bg-indigo hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" /> Thoát chế độ theo bài
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="rounded-2xl border border-line bg-surface p-4 flex flex-col gap-3">

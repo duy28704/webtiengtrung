@@ -15,15 +15,50 @@ import {
   Search,
   Sparkles,
 } from 'lucide-react';
-import type { HSKLevel, VocabIndex } from '../types';
+import type { ExamQuestion, HSKLevel, QuestionAnswerState, VocabIndex } from '../types';
 import { useAppStore } from '../store/useAppStore';
-import { ALL_LESSONS, getLessonById } from '../data/lessons';
-import { getMockExamSetById } from '../data/mockExamSets';
-import { getQuestionItemCount, gradeQuestion } from '../lib/examGenerator';
+import {
+  LESSON_CATALOG,
+  TOTAL_LESSONS_COUNT,
+  getLessonMetaById,
+} from '../data/lessonCatalog';
 import { loadVocabIndex } from '../lib/vocabLoader';
 import { getCardStatus, isDueToday } from '../lib/srs';
 import { formatShortDate, getTodayKey } from '../lib/vietnamese';
 import { VoiceWarningBanner } from '../components/VoiceWarningBanner';
+
+function getDraftItemCount(q: ExamQuestion): number {
+  if (q.category === 'word_bank' && q.bankItems) return q.bankItems.length;
+  if (q.category === 'passage_cloze' && q.passageAnswers) return q.passageAnswers.length;
+  if (q.category === 'reading_comp' && q.subQuestions) return q.subQuestions.length;
+  if (q.category === 'matching' && q.pairs) return q.pairs.length;
+  return 1;
+}
+
+function getDraftAnsweredCount(q: ExamQuestion, ans?: QuestionAnswerState): number {
+  if (!ans) return 0;
+  if (q.category === 'word_bank' && q.bankItems) {
+    return q.bankItems.filter((_, i) => Boolean(ans.blanks?.[i]?.trim())).length;
+  }
+  if (q.category === 'passage_cloze' && q.passageAnswers) {
+    return q.passageAnswers.filter((_, i) => Boolean(ans.blanks?.[i]?.trim())).length;
+  }
+  if (q.category === 'reading_comp' && q.subQuestions) {
+    return q.subQuestions.filter((_, i) => Boolean(ans.blanks?.[i]?.trim())).length;
+  }
+  if (q.category === 'matching' && q.pairs) {
+    return q.pairs.filter((p) => Boolean(ans.matches?.[p.id])).length;
+  }
+  return ans.single?.trim() ? 1 : 0;
+}
+
+function parseBookmarkedExamMeta(id: string): { id: string; level: HSKLevel; title: string } | null {
+  const m = id.match(/^hsk([1-6])-set([12])$/);
+  if (!m) return null;
+  const level = Number(m[1]) as HSKLevel;
+  const setNum = m[2];
+  return { id, level, title: `Đề thi chuẩn HSK ${level} — Đề số ${setNum}` };
+}
 
 const LEVEL_META: Record<HSKLevel, { name: string; subtitle: string; badge: string }> = {
   1: { name: 'HSK 1', subtitle: 'Sơ cấp 1 · Nền tảng giao tiếp', badge: '一' },
@@ -53,13 +88,13 @@ export function Dashboard() {
   );
   const pausedPractice = progress.practiceDraft;
   const lessonDraftObj = progress.lessonDraft
-    ? getLessonById(progress.lessonDraft.lessonId)
+    ? getLessonMetaById(progress.lessonDraft.lessonId)
     : undefined;
   const bookmarkedLessonObjs = progress.bookmarkedLessons
-    .map((id) => getLessonById(id))
+    .map((id) => getLessonMetaById(id))
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
   const bookmarkedExamObjs = progress.bookmarkedExams
-    .map((id) => getMockExamSetById(id))
+    .map((id) => parseBookmarkedExamMeta(id))
     .filter((x): x is NonNullable<typeof x> => Boolean(x));
   const hasResumeItems =
     pausedMockList.length > 0 ||
@@ -222,11 +257,11 @@ export function Dashboard() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
             {pausedMockList.slice(0, 2).map((d) => {
               const answered = d.questions.reduce(
-                (sum, q) => sum + gradeQuestion(q, d.answers[q.id]).answeredCount,
+                (sum, q) => sum + getDraftAnsweredCount(q, d.answers[q.id]),
                 0
               );
               const totalItems = d.questions.reduce(
-                (sum, q) => sum + getQuestionItemCount(q),
+                (sum, q) => sum + getDraftItemCount(q),
                 0
               );
               const mins = Math.floor(d.secondsLeft / 60);
@@ -271,7 +306,7 @@ export function Dashboard() {
                     Luyện bài tập HSK {pausedPractice.level}
                   </div>
                   <div className="text-[11px] text-ink-secondary mt-0.5">
-                    {pausedPractice.questions.filter((q) => gradeQuestion(q, pausedPractice.answers[q.id]).isAnswered).length}/{pausedPractice.questions.length} bài đã làm
+                    {pausedPractice.questions.filter((q) => getDraftAnsweredCount(q, pausedPractice.answers[q.id]) > 0).length}/{pausedPractice.questions.length} bài đã làm
                     {pausedPractice.flaggedIds.length > 0 && ` · ${pausedPractice.flaggedIds.length} cắm cờ`}
                   </div>
                 </div>
@@ -375,7 +410,9 @@ export function Dashboard() {
             </span>
           </div>
           <div className="mt-2.5 text-2xl font-bold text-ink">{progress.completedLessons.length}</div>
-          <div className="mt-0.5 text-xs text-ink-muted">/ {ALL_LESSONS.length} bài (6 cấp độ)</div>
+          <div className="mt-0.5 text-xs text-ink-muted">
+            / {TOTAL_LESSONS_COUNT} bài · {progress.masteredLessons.length} thành thạo
+          </div>
         </div>
 
         <div className="rounded-2xl border border-line bg-surface p-4 sm:p-5">
@@ -413,7 +450,7 @@ export function Dashboard() {
             const meta = LEVEL_META[level];
             const totalWords = vocabIndex?.levels[String(level)] ?? 0;
             const masteredCount = stats.masteredByLevel[level] ?? 0;
-            const levelLessons = ALL_LESSONS.filter((l) => l.level === level);
+            const levelLessons = LESSON_CATALOG.filter((l) => l.level === level);
             const doneLessons = levelLessons.filter((l) =>
               progress.completedLessons.includes(l.id)
             ).length;

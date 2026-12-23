@@ -32,11 +32,22 @@ export interface VocabIndex {
   sources: string[];
 }
 
+export interface VocabCollocation {
+  zh: string;
+  pinyin: string;
+  vi: string;
+}
+
 export interface LessonVocabItem {
+  id?: string;
   hanzi: string;
   pinyin: string;
   meaning: string;
   pos?: string;
+  radical?: string;
+  isCore?: boolean;
+  groupLabel?: string;
+  collocations?: VocabCollocation[];
   exampleZh?: string;
   examplePinyin?: string;
   exampleVi?: string;
@@ -98,12 +109,52 @@ export interface CultureNote {
   tips: string[];
 }
 
+export interface LessonReadingQuestion {
+  question: string;
+  options: string[];
+  answerIndex: number;
+  explanation: string;
+}
+
 export interface LessonReadingPassage {
   title: string;
   zh: string;
   pinyin: string;
   vi: string;
+  questions?: LessonReadingQuestion[];
 }
+
+export interface LessonChapterMeta {
+  chapter: number;
+  title: string;
+  subtitle: string;
+}
+
+export interface LessonCatalogItem {
+  id: string;
+  level: HSKLevel;
+  unit: number;
+  chapter: number;
+  chapterTitle: string;
+  title: string;
+  titleZh: string;
+  titlePinyin: string;
+  description: string;
+  coreCount: number;
+  extendedCount: number;
+  hasCulture: boolean;
+  hasPhonetics: boolean;
+}
+
+export interface LessonPracticeScope {
+  lessonId: string;
+  level: HSKLevel;
+  unit: number;
+  title: string;
+  words: VocabWord[];
+}
+
+export type LessonStepTab = 'vocab' | 'grammar' | 'dialogue' | 'expand' | 'practice' | 'summary';
 
 export interface WordComparisonItem {
   words: [string, string];
@@ -126,14 +177,18 @@ export interface Lesson {
   id: string;
   level: HSKLevel;
   unit: number;
+  chapter?: number;
+  chapterTitle?: string;
   title: string;
   titleZh: string;
   titlePinyin: string;
   description: string;
   vocabulary: LessonVocabItem[];
+  extendedVocabulary?: LessonVocabItem[];
   grammar: GrammarPoint[];
   dialogue: DialogueLine[];
   quiz: LessonQuizItem[];
+  exercises?: ExamQuestion[];
   phonetics?: PhoneticPoint[];
   hanziNotes?: HanziLessonNote;
   cultureNote?: CultureNote;
@@ -325,7 +380,7 @@ export interface MockExamDraft {
 export interface LessonDraft {
   lessonId: string;
   level: HSKLevel;
-  tab: 'vocab' | 'grammar' | 'dialogue' | 'phonetics' | 'compare' | 'quiz';
+  tab: LessonStepTab | 'phonetics' | 'compare' | 'quiz';
   quizAnswers: Record<number, number>;
   updatedAt: number;
 }
@@ -368,6 +423,9 @@ export interface UserSettings {
 export interface UserProgress {
   srsCards: Record<string, SRSCardState>;
   completedLessons: string[];
+  masteredLessons: string[];
+  lessonWordMastery: Record<string, string[]>;
+  offlineReadyAt?: string;
   examHistory: ExamResult[];
   practiceDraft: PracticeDraft | null;
   mockExamDrafts: Record<string, MockExamDraft>;

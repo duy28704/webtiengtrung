@@ -4,6 +4,7 @@ import type {
   ExamResult,
   HSKLevel,
   LessonDraft,
+  LessonPracticeScope,
   MockExamDraft,
   NavRoute,
   PracticeDraft,
@@ -41,6 +42,9 @@ const DEFAULT_SETTINGS: UserSettings = {
 const DEFAULT_PROGRESS: UserProgress = {
   srsCards: {},
   completedLessons: [],
+  masteredLessons: [],
+  lessonWordMastery: {},
+  offlineReadyAt: undefined,
   examHistory: [],
   practiceDraft: null,
   mockExamDrafts: {},
@@ -72,6 +76,12 @@ function loadInitialProgress(): UserProgress {
     return {
       srsCards: parsed.srsCards && typeof parsed.srsCards === 'object' ? parsed.srsCards : {},
       completedLessons: Array.isArray(parsed.completedLessons) ? parsed.completedLessons : [],
+      masteredLessons: Array.isArray(parsed.masteredLessons) ? parsed.masteredLessons : [],
+      lessonWordMastery:
+        parsed.lessonWordMastery && typeof parsed.lessonWordMastery === 'object'
+          ? parsed.lessonWordMastery
+          : {},
+      offlineReadyAt: typeof parsed.offlineReadyAt === 'string' ? parsed.offlineReadyAt : undefined,
       examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
       practiceDraft: parsed.practiceDraft ?? null,
       mockExamDrafts:
@@ -162,6 +172,11 @@ interface AppContextValue {
   resumeMockSetId: string | null;
   setResumeMockSetId: (setId: string | null) => void;
   openExamForLevel: (level: HSKLevel) => void;
+  lessonScope: LessonPracticeScope | null;
+  clearLessonScope: () => void;
+  openFlashcardsForLesson: (scope: LessonPracticeScope) => void;
+  openWritingForLesson: (scope: LessonPracticeScope) => void;
+  openPracticeForLesson: (scope: LessonPracticeScope) => void;
 
   // Drafts & Bookmarks
   savePracticeDraft: (draft: PracticeDraft | null) => void;
@@ -202,6 +217,9 @@ interface AppContextValue {
   }) => void;
   removeCard: (cardId: string) => void;
   completeLesson: (lessonId: string) => void;
+  markLessonWordsApplied: (lessonId: string, hanziList: string[], totalLessonWords?: number) => void;
+  markLessonMastered: (lessonId: string) => void;
+  setOfflineReadyAt: (iso: string) => void;
   recordActivity: (amount?: number) => void;
   recordExamResult: (result: ExamResult) => void;
   updateSettings: (patch: Partial<UserSettings>) => void;
@@ -222,6 +240,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [writerTarget, setWriterTarget] = useState<string>('你好');
   const [aiPrefill, setAIPrefill] = useState<AIPrefill | null>(null);
   const [resumeMockSetId, setResumeMockSetId] = useState<string | null>(null);
+  const [lessonScope, setLessonScope] = useState<LessonPracticeScope | null>(null);
 
   // Persist to localStorage
   useEffect(() => {
@@ -357,6 +376,67 @@ export function AppProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const markLessonMastered = useCallback((lessonId: string) => {
+    setProgress((prev) => {
+      const nextCompleted = prev.completedLessons.includes(lessonId)
+        ? prev.completedLessons
+        : [...prev.completedLessons, lessonId];
+      const nextMastered = prev.masteredLessons.includes(lessonId)
+        ? prev.masteredLessons
+        : [...prev.masteredLessons, lessonId];
+      return withActivity(
+        { ...prev, completedLessons: nextCompleted, masteredLessons: nextMastered },
+        prev.masteredLessons.includes(lessonId) ? 1 : 6
+      );
+    });
+  }, []);
+
+  const markLessonWordsApplied = useCallback(
+    (lessonId: string, hanziList: string[], totalLessonWords?: number) => {
+      if (hanziList.length === 0) return;
+      setProgress((prev) => {
+        const current = new Set(prev.lessonWordMastery[lessonId] ?? []);
+        let added = 0;
+        for (const h of hanziList) {
+          const clean = h.trim();
+          if (clean && !current.has(clean)) {
+            current.add(clean);
+            added += 1;
+          }
+        }
+        const nextList = Array.from(current);
+        const nextMastery = { ...prev.lessonWordMastery, [lessonId]: nextList };
+        const reachedThreshold =
+          totalLessonWords && totalLessonWords > 0 && nextList.length / totalLessonWords >= 0.8;
+        const nextCompleted =
+          reachedThreshold && !prev.completedLessons.includes(lessonId)
+            ? [...prev.completedLessons, lessonId]
+            : prev.completedLessons;
+        const nextMastered =
+          reachedThreshold && !prev.masteredLessons.includes(lessonId)
+            ? [...prev.masteredLessons, lessonId]
+            : prev.masteredLessons;
+        if (added === 0 && nextCompleted === prev.completedLessons && nextMastered === prev.masteredLessons) {
+          return prev;
+        }
+        return withActivity(
+          {
+            ...prev,
+            lessonWordMastery: nextMastery,
+            completedLessons: nextCompleted,
+            masteredLessons: nextMastered,
+          },
+          Math.min(5, Math.max(1, added))
+        );
+      });
+    },
+    []
+  );
+
+  const setOfflineReadyAt = useCallback((iso: string) => {
+    setProgress((prev) => ({ ...prev, offlineReadyAt: iso }));
+  }, []);
+
   const recordActivity = useCallback((amount = 1) => {
     setProgress((prev) => withActivity(prev, amount));
   }, []);
@@ -399,6 +479,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setProgress({
         srsCards: parsed.srsCards,
         completedLessons: Array.isArray(parsed.completedLessons) ? parsed.completedLessons : [],
+        masteredLessons: Array.isArray(parsed.masteredLessons) ? parsed.masteredLessons : [],
+        lessonWordMastery:
+          parsed.lessonWordMastery && typeof parsed.lessonWordMastery === 'object'
+            ? parsed.lessonWordMastery
+            : {},
+        offlineReadyAt: typeof parsed.offlineReadyAt === 'string' ? parsed.offlineReadyAt : undefined,
         examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
         practiceDraft: parsed.practiceDraft ?? null,
         mockExamDrafts:
@@ -452,12 +538,35 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openFlashcardsForLevel = useCallback((level: HSKLevel) => {
+    setLessonScope(null);
     setSelectedLevel(level);
     setRoute('flashcards');
   }, []);
 
   const openPracticeForLevel = useCallback((level: HSKLevel) => {
+    setLessonScope(null);
     setSelectedLevel(level);
+    setRoute('practice');
+  }, []);
+
+  const clearLessonScope = useCallback(() => setLessonScope(null), []);
+
+  const openFlashcardsForLesson = useCallback((scope: LessonPracticeScope) => {
+    setLessonScope(scope);
+    setSelectedLevel(scope.level);
+    setRoute('flashcards');
+  }, []);
+
+  const openWritingForLesson = useCallback((scope: LessonPracticeScope) => {
+    setLessonScope(scope);
+    setSelectedLevel(scope.level);
+    if (scope.words[0]?.hanzi) setWriterTarget(scope.words[0].hanzi);
+    setRoute('writing');
+  }, []);
+
+  const openPracticeForLesson = useCallback((scope: LessonPracticeScope) => {
+    setLessonScope(scope);
+    setSelectedLevel(scope.level);
     setRoute('practice');
   }, []);
 
@@ -562,6 +671,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       resumeMockSetId,
       setResumeMockSetId,
       openExamForLevel,
+      lessonScope,
+      clearLessonScope,
+      openFlashcardsForLesson,
+      openWritingForLesson,
+      openPracticeForLesson,
       savePracticeDraft,
       saveMockExamDraft,
       deleteMockExamDraft,
@@ -574,6 +688,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleMasteredWord,
       removeCard,
       completeLesson,
+      markLessonWordsApplied,
+      markLessonMastered,
+      setOfflineReadyAt,
       recordActivity,
       recordExamResult,
       updateSettings,
@@ -599,6 +716,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       openMockExamForLevel,
       resumeMockSetId,
       openExamForLevel,
+      lessonScope,
+      clearLessonScope,
+      openFlashcardsForLesson,
+      openWritingForLesson,
+      openPracticeForLesson,
       savePracticeDraft,
       saveMockExamDraft,
       deleteMockExamDraft,
@@ -611,6 +733,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       toggleMasteredWord,
       removeCard,
       completeLesson,
+      markLessonWordsApplied,
+      markLessonMastered,
+      setOfflineReadyAt,
       recordActivity,
       recordExamResult,
       updateSettings,
