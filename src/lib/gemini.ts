@@ -224,3 +224,79 @@ export async function gradeEssayWithGemini(params: {
     };
   }
 }
+
+export async function analyzeHanziWithGemini(params: {
+  apiKey: string;
+  model: GeminiModel;
+  char: string;
+  knownInfo?: string;
+}): Promise<string> {
+  const { apiKey, model, char, knownInfo } = params;
+  if (!apiKey.trim()) {
+    throw new Error('Bạn chưa nhập Google Gemini API key trong trang Cài đặt.');
+  }
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+
+  const systemText =
+    'Bạn là chuyên gia phân tích cấu tạo chữ Hán Giản thể của Hán Ngữ Studio, giảng dạy cho người Việt Nam. ' +
+    'QUY TẮC BẮT BUỘC: ' +
+    '1. Chỉ dùng chữ Hán Giản thể (TUYỆT ĐỐI KHÔNG dùng chữ Phồn thể). ' +
+    '2. TUYỆT ĐỐI KHÔNG ghi âm Hán Việt và KHÔNG gọi tên bộ thủ bằng tiếng Hán Việt (ví dụ: không viết "tam điểm thủy", "nhân đứng", "tài gẩy", "mộc", "thảo đầu"; hãy gọi thuần Việt như "Bộ Nước", "Bộ Người", "Bộ Tay", "Bộ Cây gỗ", "Bộ Cỏ cây"). ' +
+    '3. Mọi chữ Hán nhắc đến đều kèm Pinyin có dấu thanh điệu và nghĩa tiếng Việt dễ hiểu. ' +
+    '4. Trình bày ngắn gọn, rõ ràng theo đúng 4 mục sau (mỗi mục 1–3 dòng):\n' +
+    '**1. Kết cấu & Bộ thủ chính**\n' +
+    '**2. Chiết tự từng thành phần** (chỉ rõ phần biểu nghĩa / gợi âm nếu là chữ hình thanh)\n' +
+    '**3. Mẹo nhớ sinh động**\n' +
+    '**4. Lưu ý bút thuận & 2 từ ghép thông dụng**';
+
+  const userPrompt = knownInfo
+    ? `Hãy phân tích chiết tự sâu chữ "${char}".\nThông tin sẵn có: ${knownInfo}`
+    : `Hãy phân tích chiết tự sâu chữ "${char}".`;
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemText }] },
+        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+        generationConfig: {
+          temperature: 0.35,
+          maxOutputTokens: 900,
+        },
+      }),
+    });
+  } catch {
+    throw new Error('Không thể kết nối đến Google Gemini API. Vui lòng kiểm tra kết nối mạng.');
+  }
+
+  if (!response.ok) {
+    let errDetail = '';
+    try {
+      const errJson = (await response.json()) as { error?: { message?: string } };
+      errDetail = errJson.error?.message ?? '';
+    } catch {
+      // ignore
+    }
+    if (response.status === 400 || response.status === 403) {
+      throw new Error(`API key không hợp lệ (${response.status}). ${errDetail}`.trim());
+    }
+    if (response.status === 429) {
+      throw new Error('Đã vượt giới hạn lượt gọi miễn phí (429). Vui lòng thử lại sau ít phút.');
+    }
+    throw new Error(`Lỗi Gemini API (${response.status}): ${errDetail || 'Không xác định.'}`);
+  }
+
+  const data = (await response.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('').trim();
+  if (!reply) {
+    throw new Error('Gemini không trả về nội dung phân tích. Vui lòng thử lại.');
+  }
+  return reply;
+}

@@ -420,11 +420,90 @@ export interface UserSettings {
   voiceWarningDismissed: boolean;
 }
 
+export type HanziStructureCode =
+  | 'single'
+  | 'lr'
+  | 'tb'
+  | 'lmr'
+  | 'tmb'
+  | 'full'
+  | 'sur_t'
+  | 'sur_b'
+  | 'sur_l'
+  | 'sur_tl'
+  | 'sur_tr'
+  | 'sur_bl'
+  | 'ov';
+
+export type HanziFormationCode = 'p' | 's' | 'i' | 'f';
+
+export type RadicalCategory =
+  | 'human'
+  | 'body'
+  | 'nature'
+  | 'animals_plants'
+  | 'action'
+  | 'objects_home'
+  | 'mind_speech'
+  | 'number_abstract';
+
+export interface RadicalEntry {
+  id: number;
+  glyph: string;
+  variants: string[];
+  nameVi: string;
+  pinyin: string;
+  strokes: number;
+  category: RadicalCategory;
+  meaningVi: string;
+  position: string;
+  isCore: boolean;
+  practiceChar: string;
+}
+
+export interface HanziCharEntry {
+  s: HanziStructureCode;
+  d: string;
+  c: string[];
+  r: string;
+  k: number;
+  p: string;
+  v: string;
+  t?: HanziFormationCode;
+  sem?: string;
+  pho?: string;
+  rl: string[];
+  m?: string;
+  lv?: HSKLevel;
+}
+
+export interface HanziComponentGloss {
+  v: string;
+  p?: string;
+  rId?: number;
+}
+
+export interface HanziStructureDataset {
+  generatedAt: string;
+  totalChars: number;
+  chars: Record<string, HanziCharEntry>;
+  components: Record<string, HanziComponentGloss>;
+}
+
+export interface WritingQuizBest {
+  radical?: number;
+  structure?: number;
+  rules?: number;
+}
+
 export interface UserProgress {
   srsCards: Record<string, SRSCardState>;
   completedLessons: string[];
   masteredLessons: string[];
   lessonWordMastery: Record<string, string[]>;
+  masteredRadicals: number[];
+  masteredChars: string[];
+  writingQuizBest: WritingQuizBest;
   offlineReadyAt?: string;
   examHistory: ExamResult[];
   practiceDraft: PracticeDraft | null;

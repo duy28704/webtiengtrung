@@ -44,6 +44,9 @@ const DEFAULT_PROGRESS: UserProgress = {
   completedLessons: [],
   masteredLessons: [],
   lessonWordMastery: {},
+  masteredRadicals: [],
+  masteredChars: [],
+  writingQuizBest: {},
   offlineReadyAt: undefined,
   examHistory: [],
   practiceDraft: null,
@@ -80,6 +83,12 @@ function loadInitialProgress(): UserProgress {
       lessonWordMastery:
         parsed.lessonWordMastery && typeof parsed.lessonWordMastery === 'object'
           ? parsed.lessonWordMastery
+          : {},
+      masteredRadicals: Array.isArray(parsed.masteredRadicals) ? parsed.masteredRadicals : [],
+      masteredChars: Array.isArray(parsed.masteredChars) ? parsed.masteredChars : [],
+      writingQuizBest:
+        parsed.writingQuizBest && typeof parsed.writingQuizBest === 'object'
+          ? parsed.writingQuizBest
           : {},
       offlineReadyAt: typeof parsed.offlineReadyAt === 'string' ? parsed.offlineReadyAt : undefined,
       examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
@@ -219,6 +228,9 @@ interface AppContextValue {
   completeLesson: (lessonId: string) => void;
   markLessonWordsApplied: (lessonId: string, hanziList: string[], totalLessonWords?: number) => void;
   markLessonMastered: (lessonId: string) => void;
+  toggleMasteredRadical: (radicalId: number) => void;
+  markCharMastered: (char: string) => void;
+  recordWritingQuizScore: (kind: 'radical' | 'structure' | 'rules', percent: number) => void;
   setOfflineReadyAt: (iso: string) => void;
   recordActivity: (amount?: number) => void;
   recordExamResult: (result: ExamResult) => void;
@@ -433,6 +445,47 @@ export function AppProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  const toggleMasteredRadical = useCallback((radicalId: number) => {
+    setProgress((prev) => {
+      const exists = prev.masteredRadicals.includes(radicalId);
+      const next = exists
+        ? prev.masteredRadicals.filter((id) => id !== radicalId)
+        : [...prev.masteredRadicals, radicalId];
+      return exists
+        ? { ...prev, masteredRadicals: next }
+        : withActivity({ ...prev, masteredRadicals: next }, 1);
+    });
+  }, []);
+
+  const markCharMastered = useCallback((char: string) => {
+    const clean = char.trim();
+    if (!clean) return;
+    setProgress((prev) => {
+      if (prev.masteredChars.includes(clean)) return prev;
+      return withActivity({ ...prev, masteredChars: [...prev.masteredChars, clean] }, 1);
+    });
+  }, []);
+
+  const recordWritingQuizScore = useCallback(
+    (kind: 'radical' | 'structure' | 'rules', percent: number) => {
+      const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+      setProgress((prev) => {
+        const bestPrev = prev.writingQuizBest[kind] ?? 0;
+        return withActivity(
+          {
+            ...prev,
+            writingQuizBest: {
+              ...prev.writingQuizBest,
+              [kind]: Math.max(bestPrev, clamped),
+            },
+          },
+          3
+        );
+      });
+    },
+    []
+  );
+
   const setOfflineReadyAt = useCallback((iso: string) => {
     setProgress((prev) => ({ ...prev, offlineReadyAt: iso }));
   }, []);
@@ -483,6 +536,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
         lessonWordMastery:
           parsed.lessonWordMastery && typeof parsed.lessonWordMastery === 'object'
             ? parsed.lessonWordMastery
+            : {},
+        masteredRadicals: Array.isArray(parsed.masteredRadicals) ? parsed.masteredRadicals : [],
+        masteredChars: Array.isArray(parsed.masteredChars) ? parsed.masteredChars : [],
+        writingQuizBest:
+          parsed.writingQuizBest && typeof parsed.writingQuizBest === 'object'
+            ? parsed.writingQuizBest
             : {},
         offlineReadyAt: typeof parsed.offlineReadyAt === 'string' ? parsed.offlineReadyAt : undefined,
         examHistory: Array.isArray(parsed.examHistory) ? parsed.examHistory : [],
@@ -690,6 +749,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeLesson,
       markLessonWordsApplied,
       markLessonMastered,
+      toggleMasteredRadical,
+      markCharMastered,
+      recordWritingQuizScore,
       setOfflineReadyAt,
       recordActivity,
       recordExamResult,
@@ -735,6 +797,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       completeLesson,
       markLessonWordsApplied,
       markLessonMastered,
+      toggleMasteredRadical,
+      markCharMastered,
+      recordWritingQuizScore,
       setOfflineReadyAt,
       recordActivity,
       recordExamResult,

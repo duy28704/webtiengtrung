@@ -9,12 +9,14 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import type { HSKLevel, VocabWord } from '../types';
+import type { HSKLevel, HanziStructureDataset, VocabWord } from '../types';
 import { loadAllVocab } from '../lib/vocabLoader';
-import { normalizePinyinSearch, removeVietnameseTones } from '../lib/vietnamese';
+import { loadHanziStructureData } from '../lib/hanziStructureLoader';
+import { extractCJKChars, normalizePinyinSearch, removeVietnameseTones } from '../lib/vietnamese';
 import { getCardStatus, makeCardKey } from '../lib/srs';
 import { useAppStore } from '../store/useAppStore';
 import { AudioButton } from '../components/AudioButton';
+import { CharBreakdownCard } from '../components/CharBreakdownCard';
 
 type StatusFilter = 'all' | 'mastered' | 'learning' | 'new';
 const PAGE_SIZE = 40;
@@ -30,6 +32,15 @@ export function DictionaryPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<VocabWord | null>(null);
+  const [structureData, setStructureData] = useState<HanziStructureDataset | null>(null);
+
+  useEffect(() => {
+    if (selected && !structureData) {
+      loadHanziStructureData()
+        .then((d) => setStructureData(d))
+        .catch(() => setStructureData(null));
+    }
+  }, [selected, structureData]);
 
   useEffect(() => {
     setLoading(true);
@@ -290,6 +301,27 @@ export function DictionaryPage() {
               </div>
             </div>
 
+            {/* Compact Radical & Character Structure Breakdown */}
+            <div className="space-y-2">
+              <div className="text-[11px] font-bold uppercase tracking-wide text-ink-muted">
+                Bộ thủ & Cấu tạo từng chữ
+              </div>
+              <div className="space-y-2">
+                {Array.from(new Set(extractCJKChars(selected.hanzi))).map((ch) => (
+                  <CharBreakdownCard
+                    key={ch}
+                    char={ch}
+                    structureData={structureData}
+                    compact
+                    onPracticeChar={(target) => {
+                      setSelected(null);
+                      openWriterFor(target);
+                    }}
+                  />
+                ))}
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-2.5">
               <AudioButton text={selected.hanzi} label="Nghe phát âm" className="w-full !rounded-xl py-2.5" />
               <button
@@ -301,7 +333,7 @@ export function DictionaryPage() {
                 }}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-subtle py-2.5 text-xs font-semibold text-ink hover:border-indigo hover:text-indigo cursor-pointer"
               >
-                <PenTool className="h-4 w-4" /> Tập viết chữ
+                <PenTool className="h-4 w-4" /> Tập viết & Chiết tự
               </button>
               <button
                 type="button"

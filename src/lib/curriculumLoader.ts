@@ -26,6 +26,7 @@ export async function prefetchAllCurriculumOffline(
 ): Promise<{ ok: boolean; cachedCount: number; total: number }> {
   const urls = [
     '/data/index.json',
+    '/data/hanzi-structure.json',
     ...([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => `/data/hsk-${lv}.json`),
     ...([1, 2, 3, 4, 5, 6] as HSKLevel[]).map((lv) => `/data/curriculum-hsk-${lv}.json`),
   ];
